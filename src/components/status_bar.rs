@@ -1,6 +1,6 @@
 //! # Status Bar Module
 //!
-//! The row at the top of the game: the mistakes made out of the
+//! The row at the top of the game: its level, the mistakes made out of the
 //! [`MAX_MISTAKES`] allowed, and the time played.
 
 use dioxus::prelude::*;
@@ -16,10 +16,13 @@ use crate::game::{Game, MAX_MISTAKES};
 #[component]
 pub fn StatusBar() -> Element {
     let game = use_context::<Signal<Game>>();
-    let mistakes = game.read().mistakes();
+    let state = game.read();
+    let level = state.difficulty().name();
+    let mistakes = state.mistakes();
 
     rsx!(div {
         class: "hud",
+        span { class: "level", "{level}" }
         span {
             class: if mistakes > 0 { "mistakes made" } else { "mistakes" },
             "Mistakes: {mistakes}/{MAX_MISTAKES}"

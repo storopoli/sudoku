@@ -86,11 +86,9 @@ fn IconButton(props: IconButtonProps) -> Element {
 ///
 /// The live region is always in the page, so that screen readers announce
 /// the message when it appears; it is empty until the game is finished.
-/// The message offers a new game, which starts at once: a finished game
-/// has nothing left to lose.
+/// The message offers a new game, through the new game dialog.
 #[component]
 fn SolvedMessage(solved: bool, over: bool) -> Element {
-    let game = use_context::<Signal<Game>>();
     let new_game = use_context::<NewGame>();
 
     rsx!(div {
@@ -111,7 +109,7 @@ fn SolvedMessage(solved: bool, over: bool) -> Element {
         if solved || over {
             button {
                 class: "play-again",
-                onclick: move |_| new_game.request(game),
+                onclick: move |_| new_game.open(),
                 "New game"
             }
         }
@@ -131,8 +129,8 @@ fn SolvedMessage(solved: bool, over: bool) -> Element {
 ///   corrects one wrong entry, and selects that cell. See [`Game::hint`].
 /// - Undo takes back the last move (a digit, a deletion or a hint) and
 ///   selects the cell it changed.
-/// - New drops the current game for a fresh puzzle, after asking if there
-///   is work to lose. See [`NewGame`].
+/// - New opens the new game dialog, which asks for a level and warns if
+///   there is work to lose. See [`NewGame`].
 ///
 /// Each wrong digit is a mistake, and stays marked while it is on the
 /// board. Once the puzzle is solved, or the last mistake is made, every

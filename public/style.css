@@ -468,8 +468,8 @@ button.play-again,
   color: var(--danger-text);
 }
 
-/* The status row above the board: mistakes and time, spread over one
-   line. Digits keep one width so the time does not jiggle. */
+/* The status row above the board: level, mistakes and time, spread over
+   one line. Digits keep one width so the time does not jiggle. */
 .hud {
   display: flex;
   flex-wrap: wrap;
@@ -481,9 +481,48 @@ button.play-again,
   line-height: 1.3;
 }
 
+.hud .level {
+  font-weight: 600;
+}
+
 .hud .mistakes.made {
   color: var(--wrong-text);
   font-weight: 600;
+}
+
+/* The new game dialog: one button per level, the last one chosen filled
+   and ticked. */
+.dialog p.choose {
+  margin-bottom: 8px;
+}
+
+.levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  margin-bottom: 16px;
+}
+
+.levels button {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.levels button.last {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.levels button.last::before {
+  content: "\2713";
+  content: "\2713" / "";
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .levels button.last:hover {
+    background: var(--text);
+  }
 }
 
 @media (orientation: landscape) and (min-width: 560px) {

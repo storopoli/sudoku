@@ -3,8 +3,9 @@
 //! The `game` module holds the state of one Sudoku game and every transition
 //! a player can make on it. It knows nothing about the UI.
 //!
-//! [`Game`] stores only what cannot be derived: the puzzle, its solution, the
-//! list of player moves, the number of mistakes and the selected cell. The current board, the given cells, related cells,
+//! [`Game`] stores only what cannot be derived: the puzzle, its solution, its
+//! [`Difficulty`], the list of player moves, the number of mistakes and the
+//! selected cell. The current board, the given cells, related cells,
 //! conflicts, wrong entries and whether the game is solved or lost are all
 //! computed from those on demand.
 //!
@@ -35,6 +36,67 @@ pub type Board = [u8; CELLS];
 /// The number of mistakes that ends a game.
 pub const MAX_MISTAKES: u8 = 3;
 
+/// How hard a puzzle is, which comes down to how many clues it starts with.
+///
+/// Every puzzle starts as a minimal one: a uniquely solvable puzzle from
+/// which no clue can be removed, with about 23 to 33 clues (26 to 30 for
+/// most). That is [`Hard`](Self::Hard). [`Easy`](Self::Easy) and
+/// [`Medium`](Self::Medium) then reveal cells of its solution, chosen at
+/// random, as extra clues until the puzzle has [`clues`](Self::clues) of
+/// them. Adding clues from the solution keeps the solution unique.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Difficulty {
+    /// 42 clues.
+    Easy,
+    /// 34 clues. The level of a first visit.
+    #[default]
+    Medium,
+    /// A minimal puzzle, as generated.
+    Hard,
+}
+
+impl Difficulty {
+    /// Every level, easiest first.
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Medium, Self::Hard];
+
+    /// The number of clues a new puzzle of this level has at least, or
+    /// `None` for a minimal puzzle as generated.
+    #[must_use]
+    pub const fn clues(self) -> Option<usize> {
+        match self {
+            Self::Easy => Some(42),
+            Self::Medium => Some(34),
+            Self::Hard => None,
+        }
+    }
+
+    /// The level's name, as shown to the player.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Medium => "Medium",
+            Self::Hard => "Hard",
+        }
+    }
+
+    /// The one-letter code the level is saved as: `E`, `M` or `H`.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Easy => "E",
+            Self::Medium => "M",
+            Self::Hard => "H",
+        }
+    }
+
+    /// Reads a [`code`](Self::code) back. Anything else is `None`.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.code() == code)
+    }
+}
+
 /// One player action, which changed exactly one cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Move {
@@ -61,6 +123,7 @@ pub struct Move {
 pub struct Game {
     puzzle: Board,
     solution: Board,
+    difficulty: Difficulty,
     history: Vec<Move>,
     mistakes: u8,
     selected: Option<u8>,
@@ -68,19 +131,27 @@ pub struct Game {
 
 impl Default for Game {
     fn default() -> Self {
-        Self::new()
+        Self::new(Difficulty::default())
     }
 }
 
 impl Game {
-    /// Starts a game on a freshly generated, uniquely solvable puzzle.
+    /// Starts a game on a freshly generated, uniquely solvable puzzle of the
+    /// given [`Difficulty`].
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(difficulty: Difficulty) -> Self {
         // Generating the puzzle from a solved grid gives us its (unique)
         // solution without having to solve it.
         let solved = Sudoku::generate_solved();
-        let puzzle = Sudoku::generate_with_symmetry_from(solved, Symmetry::HalfRotation);
-        Self::with_solution(puzzle.to_bytes(), solved.to_bytes())
+        let mut puzzle =
+            Sudoku::generate_with_symmetry_from(solved, Symmetry::HalfRotation).to_bytes();
+        let solution = solved.to_bytes();
+        if let Some(clues) = difficulty.clues() {
+            reveal(&mut puzzle, &solution, clues, &mut rand::thread_rng());
+        }
+        let mut game = Self::with_solution(puzzle, solution);
+        game.difficulty = difficulty;
+        game
     }
 
     /// Starts a game on the given puzzle.
@@ -93,20 +164,35 @@ impl Game {
         Some(Self::with_solution(puzzle, solution.to_bytes()))
     }
 
+    /// A fresh [`Hard`](Difficulty::Hard) game, the level of any puzzle
+    /// that was not made easier.
     const fn with_solution(puzzle: Board, solution: Board) -> Self {
         Self {
             puzzle,
             solution,
+            difficulty: Difficulty::Hard,
             history: Vec::new(),
             mistakes: 0,
             selected: None,
         }
     }
 
+    /// The level the game was started at.
+    #[must_use]
+    pub const fn difficulty(&self) -> Difficulty {
+        self.difficulty
+    }
+
     /// The number of mistakes made so far, at most [`MAX_MISTAKES`].
     #[must_use]
     pub const fn mistakes(&self) -> u8 {
         self.mistakes
+    }
+
+    /// The number of clues the puzzle started with.
+    #[must_use]
+    pub fn clues(&self) -> usize {
+        self.puzzle.iter().filter(|&&value| value != 0).count()
     }
 
     /// The selected cell, if any.
@@ -331,14 +417,15 @@ impl Game {
         Some(mv.cell)
     }
 
-    /// Replaces this game with a fresh one on a new puzzle, with no
-    /// mistakes.
-    pub fn new_game(&mut self) {
-        *self = Self::new();
+    /// Replaces this game with a fresh one on a new puzzle of the given
+    /// [`Difficulty`], with no mistakes.
+    pub fn new_game(&mut self, difficulty: Difficulty) {
+        *self = Self::new(difficulty);
     }
 
-    /// Rebuilds a game from what [`Game`] stores: its puzzle, the moves made
-    /// on it, oldest first, the number of mistakes and the selected cell.
+    /// Rebuilds a game from what [`Game`] stores: its puzzle, its level, the
+    /// moves made on it, oldest first, the number of mistakes and the
+    /// selected cell.
     ///
     /// The solution is recomputed from `puzzle`, and every move is replayed
     /// through the same rule as live input, so the board is always one the
@@ -351,17 +438,20 @@ impl Game {
     /// `mistakes` is above [`MAX_MISTAKES`], or if it is at the limit but the
     /// last move is not the wrong digit that reached it.
     ///
-    /// The other mistakes cannot be checked against the moves: undoing a
-    /// wrong digit keeps its mistake, and games saved before mistakes
-    /// existed load with none, whatever is on their board.
+    /// The other mistakes cannot be checked against the moves, since undoing
+    /// a wrong digit keeps its mistake; nor can the level against the
+    /// puzzle, since games saved before levels existed load as
+    /// [`Hard`](Difficulty::Hard) whatever their puzzle.
     #[must_use]
     pub fn restore(
         puzzle: Board,
+        difficulty: Difficulty,
         moves: &[Move],
         mistakes: u8,
         selected: Option<u8>,
     ) -> Option<Self> {
         let mut game = Self::from_puzzle(puzzle)?;
+        game.difficulty = difficulty;
         let mut board = puzzle;
         for &mv in moves {
             if !game.allows(&board, mv.cell, mv.value) {
@@ -388,25 +478,27 @@ impl Game {
     /// Writes the game, and `elapsed`, the seconds played on it, as one line
     /// of text that [`decode`](Self::decode) reads back.
     ///
-    /// Only what cannot be derived is stored, as six fields separated by
+    /// Only what cannot be derived is stored, as seven fields separated by
     /// `;`:
     ///
     /// 1. the format version, [`SAVE_VERSION`];
-    /// 2. the number of mistakes, in decimal;
-    /// 3. `elapsed`, in decimal;
-    /// 4. the puzzle, 81 digits row by row, `0` for an empty cell;
-    /// 5. the selected cell in decimal, or nothing;
-    /// 6. the moves, oldest first, separated by `,`, each written
+    /// 2. the level, as its [code](Difficulty::code): `E`, `M` or `H`;
+    /// 3. the number of mistakes, in decimal;
+    /// 4. `elapsed`, in decimal;
+    /// 5. the puzzle, 81 digits row by row, `0` for an empty cell;
+    /// 6. the selected cell in decimal, or nothing;
+    /// 7. the moves, oldest first, separated by `,`, each written
     ///    `cell.value` in decimal.
     ///
-    /// For example `2;1;95;5300700…079;2;2.4,3.6` is a game played for 95
-    /// seconds, with one mistake and two moves (4 in cell 2, then 6 in cell
-    /// 3), and cell 2 selected.
+    /// For example `2;M;1;95;5300700…079;2;2.4,3.6` is a Medium game played
+    /// for 95 seconds, with one mistake and two moves (4 in cell 2, then 6
+    /// in cell 3), and cell 2 selected.
     #[must_use]
     pub fn encode(&self, elapsed: u32) -> String {
         let mut text = String::with_capacity(110 + 5 * self.history.len());
         for field in [
             SAVE_VERSION,
+            self.difficulty.code(),
             &self.mistakes.to_string(),
             &elapsed.to_string(),
         ] {
@@ -433,20 +525,24 @@ impl Game {
     /// Reads a game written by [`encode`](Self::encode), with the seconds
     /// played on it.
     ///
-    /// Games saved before mistakes and the timer existed (format version
-    /// `1`: the version, puzzle, selection and moves fields only) are read
-    /// too, with no mistakes and no time played.
+    /// Games saved before levels, mistakes and the timer existed (format
+    /// version `1`: the version, puzzle, selection and moves fields only)
+    /// are read too, as [`Hard`](Difficulty::Hard) games with no mistakes
+    /// and no time played.
     ///
     /// Returns `None` for anything else: another format version, malformed
     /// text, or a game that [`restore`](Self::restore) refuses.
     #[must_use]
     pub fn decode(text: &str) -> Option<(Self, u32)> {
         let fields: Vec<&str> = text.split(';').collect();
-        let (mistakes, elapsed, rest) = match fields.as_slice() {
-            [SAVE_VERSION, mistakes, elapsed, rest @ ..] => {
-                (decimal(mistakes)?, seconds(elapsed)?, rest)
-            }
-            ["1", rest @ ..] => (0, 0, rest),
+        let (difficulty, mistakes, elapsed, rest) = match fields.as_slice() {
+            [SAVE_VERSION, difficulty, mistakes, elapsed, rest @ ..] => (
+                Difficulty::from_code(difficulty)?,
+                decimal(mistakes)?,
+                seconds(elapsed)?,
+                rest,
+            ),
+            ["1", rest @ ..] => (Difficulty::Hard, 0, 0, rest),
             _ => return None,
         };
         let &[puzzle, selected, moves] = rest else {
@@ -475,15 +571,27 @@ impl Game {
                 })
                 .collect::<Option<Vec<Move>>>()?
         };
-        let game = Self::restore(puzzle, &moves, mistakes, selected)?;
+        let game = Self::restore(puzzle, difficulty, &moves, mistakes, selected)?;
         Some((game, elapsed))
     }
 }
 
 /// Version of the text format written by [`Game::encode`]. Saves in
-/// version `1`, from before mistakes and the timer, are still read; any
-/// other version is not.
+/// version `1`, from before levels, mistakes and the timer, are still read;
+/// any other version is not.
 pub const SAVE_VERSION: &str = "2";
+
+/// Turns empty cells of `puzzle` into clues, copying their value from
+/// `solution`, until it has `clues` clues. The cells are chosen at random.
+/// A puzzle that already has that many is left alone.
+fn reveal<R: Rng + ?Sized>(puzzle: &mut Board, solution: &Board, clues: usize, rng: &mut R) {
+    let mut empty: Vec<usize> = (0..CELLS).filter(|&i| puzzle[i] == 0).collect();
+    let have = CELLS - empty.len();
+    empty.shuffle(rng);
+    for i in empty.into_iter().take(clues.saturating_sub(have)) {
+        puzzle[i] = solution[i];
+    }
+}
 
 /// Parses a plain decimal `u32` of at most ten digits and nothing else (no
 /// sign, no spaces), as the saved seconds played.
@@ -592,7 +700,7 @@ mod tests {
     #[test]
     fn new_game_has_a_matching_unique_solution() {
         for _ in 0..20 {
-            let game = Game::new();
+            let game = Game::new(Difficulty::Hard);
             let solved = Sudoku::from_bytes(game.puzzle)
                 .expect("valid bytes")
                 .solution()
@@ -625,7 +733,7 @@ mod tests {
         let mut game = game();
         game.select(EMPTY);
         game.enter(4);
-        game.new_game();
+        game.new_game(Difficulty::Hard);
         assert_eq!(game.history, Vec::<Move>::new());
         assert_eq!(game.selected(), None);
         assert_ne!(game.puzzle, PUZZLE);
@@ -809,7 +917,7 @@ mod tests {
         let mut game = solved_game(EMPTY);
         assert!(game.select(GIVEN));
         assert_eq!(game.selected(), Some(GIVEN));
-        game.new_game();
+        game.new_game(Difficulty::Hard);
         assert!(!game.is_solved());
         assert_eq!(game.history, Vec::<Move>::new());
     }
@@ -970,8 +1078,8 @@ mod tests {
     #[test]
     fn a_fresh_game_has_no_mistakes() {
         assert_eq!(game().mistakes(), 0);
-        for _ in 0..3 {
-            let game = Game::new();
+        for level in Difficulty::ALL {
+            let game = Game::new(level);
             assert_eq!(game.mistakes(), 0);
             assert!(!game.is_over());
             assert!(!game.is_finished());
@@ -1080,9 +1188,82 @@ mod tests {
         }
         assert_eq!(game.history, before.history);
         assert_eq!(game.mistakes(), MAX_MISTAKES);
-        game.new_game();
+        game.new_game(Difficulty::Easy);
         assert_eq!(game.mistakes(), 0, "a new game starts with none");
         assert!(!game.is_finished());
+    }
+
+    // ---- difficulty ----
+
+    #[test]
+    fn levels_have_their_number_of_clues_and_a_matching_solution() {
+        for _ in 0..10 {
+            for level in Difficulty::ALL {
+                let game = Game::new(level);
+                assert_eq!(game.difficulty(), level);
+                let solved = Sudoku::from_bytes(game.puzzle)
+                    .expect("valid bytes")
+                    .solution()
+                    .expect("uniquely solvable");
+                assert_eq!(solved.to_bytes(), game.solution);
+                if let Some(clues) = level.clues() {
+                    assert!(game.clues() >= clues, "{level:?}");
+                }
+                assert!(
+                    game.puzzle
+                        .iter()
+                        .zip(&game.solution)
+                        .all(|(&p, &s)| p == 0 || p == s)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reveal_adds_clues_from_the_solution_up_to_the_target() {
+        let mut rng = rng();
+        for target in [
+            0,
+            10,
+            PUZZLE.iter().filter(|&&v| v != 0).count(),
+            34,
+            42,
+            81,
+        ] {
+            let mut puzzle = PUZZLE;
+            reveal(&mut puzzle, &SOLUTION, target, &mut rng);
+            let clues = puzzle.iter().filter(|&&v| v != 0).count();
+            assert_eq!(clues, target.max(30), "target {target}");
+            for i in 0..CELLS {
+                assert!(PUZZLE[i] == 0 || puzzle[i] == PUZZLE[i], "givens stay");
+                assert!(
+                    puzzle[i] == 0 || puzzle[i] == SOLUTION[i],
+                    "from the solution"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn levels_round_trip_through_their_codes() {
+        for level in Difficulty::ALL {
+            assert_eq!(Difficulty::from_code(level.code()), Some(level));
+        }
+        for bad in ["", "e", "Easy", "EM", " E", "X"] {
+            assert_eq!(Difficulty::from_code(bad), None, "{bad:?}");
+        }
+        assert_eq!(Difficulty::default(), Difficulty::Medium);
+        assert_eq!(Game::default().difficulty(), Difficulty::Medium);
+        assert_eq!(game().difficulty(), Difficulty::Hard);
+    }
+
+    #[test]
+    fn a_new_game_takes_the_level_asked_for() {
+        let mut game = game();
+        for level in Difficulty::ALL {
+            game.new_game(level);
+            assert_eq!(game.difficulty(), level);
+        }
     }
 
     // ---- regression tests, one per reported bug ----
@@ -1100,7 +1281,7 @@ mod tests {
 
         game.select(EMPTY);
         game.enter(4);
-        game.new_game();
+        game.new_game(Difficulty::Hard);
         let fresh = game.clone();
         assert!(!game.enter(4));
         assert!(!game.erase());
@@ -1286,7 +1467,7 @@ mod tests {
 
     /// A saved game on the test puzzle.
     fn saved(selected: &str, moves: &str) -> String {
-        format!("{SAVE_VERSION};0;0;{};{selected};{moves}", puzzle_text())
+        format!("{SAVE_VERSION};H;0;0;{};{selected};{moves}", puzzle_text())
     }
 
     /// The game in `text`, without its time.
@@ -1308,15 +1489,17 @@ mod tests {
         game.enter(1); // wrong: the answer is 4
         assert_eq!(
             game.encode(95),
-            format!("2;1;95;{};2;2.4,3.6,3.0,2.1", puzzle_text())
+            format!("2;H;1;95;{};2;2.4,3.6,3.0,2.1", puzzle_text())
         );
     }
 
     #[test]
     fn decode_round_trips_a_fresh_game() {
         for _ in 0..5 {
-            let game = Game::new();
-            assert_eq!(Game::decode(&game.encode(0)), Some((game, 0)));
+            for level in Difficulty::ALL {
+                let game = Game::new(level);
+                assert_eq!(Game::decode(&game.encode(0)), Some((game, 0)));
+            }
         }
     }
 
@@ -1366,41 +1549,49 @@ mod tests {
             "1".to_owned(),
             "2".to_owned(),
             format!("0;{puzzle};;"),
-            format!("3;0;0;{puzzle};;"),
-            format!("10;0;0;{puzzle};;"),
-            format!(" 2;0;0;{puzzle};;"),
-            format!("v2;0;0;{puzzle};;"),
-            format!("2;{puzzle};;"),         // version 2 without its fields
-            format!("1;0;0;{puzzle};;"),     // version 1 with them
-            format!("2;0;0;{puzzle};"),      // missing field
-            format!("2;0;{puzzle};;"),       // missing field
-            format!("2;0;0;{puzzle};;;"),    // extra field
-            format!("2;0;0;{puzzle};;2.4;"), // extra field
-            format!("2;0;0;{puzzle};;\n"),   // trailing newline
-            format!("2;0;0;{};;", &puzzle[..80]), // short puzzle
-            format!("2;0;0;{puzzle}0;;"),    // long puzzle
-            format!("2;0;0;{}x;;", &puzzle[..80]), // non-digit
-            format!("2;0;0;{}-1;;", &puzzle[..79]), // sign
-            format!("2;0;0;{};;", "é".repeat(41)), // not ASCII
-            format!("2;;0;{puzzle};;"),      // no mistakes
-            format!("2;-1;0;{puzzle};;"),    // sign
-            format!("2;4;0;{puzzle};;"),     // above the limit
-            format!("2;256;0;{puzzle};;"),   // overflows
-            format!("2;0;;{puzzle};;"),      // no time
-            format!("2;0;-1;{puzzle};;"),    // sign
-            format!("2;0;+1;{puzzle};;"),    // sign
-            format!("2;0;1.5;{puzzle};;"),   // not whole seconds
-            format!("2;0;4294967296;{puzzle};;"), // overflows u32
-            format!("2;0;00000000001;{puzzle};;"), // more than ten digits
-            format!("1;{puzzle};;;"),        // version 1, extra field
-            format!("1;{puzzle};"),          // version 1, missing field
+            format!("3;H;0;0;{puzzle};;"),
+            format!("10;H;0;0;{puzzle};;"),
+            format!(" 2;H;0;0;{puzzle};;"),
+            format!("v2;H;0;0;{puzzle};;"),
+            format!("2;{puzzle};;"),           // version 2 without its fields
+            format!("1;H;0;0;{puzzle};;"),     // version 1 with them
+            format!("2;H;0;0;{puzzle};"),      // missing field
+            format!("2;H;0;{puzzle};;"),       // missing field
+            format!("2;H;0;0;{puzzle};;;"),    // extra field
+            format!("2;H;0;0;{puzzle};;2.4;"), // extra field
+            format!("2;H;0;0;{puzzle};;\n"),   // trailing newline
+            format!("2;H;0;0;{};;", &puzzle[..80]), // short puzzle
+            format!("2;H;0;0;{puzzle}0;;"),    // long puzzle
+            format!("2;H;0;0;{}x;;", &puzzle[..80]), // non-digit
+            format!("2;H;0;0;{}-1;;", &puzzle[..79]), // sign
+            format!("2;H;0;0;{};;", "é".repeat(41)), // not ASCII
+            format!("2;;0;0;{puzzle};;"),      // no level
+            format!("2;h;0;0;{puzzle};;"),     // level codes are capitals
+            format!("2;Easy;0;0;{puzzle};;"),  // level name, not code
+            format!("2;X;0;0;{puzzle};;"),     // no such level
+            format!("2;H;;0;{puzzle};;"),      // no mistakes
+            format!("2;H;-1;0;{puzzle};;"),    // sign
+            format!("2;H;4;0;{puzzle};;"),     // above the limit
+            format!("2;H;256;0;{puzzle};;"),   // overflows
+            format!("2;H;0;;{puzzle};;"),      // no time
+            format!("2;H;0;-1;{puzzle};;"),    // sign
+            format!("2;H;0;+1;{puzzle};;"),    // sign
+            format!("2;H;0;1.5;{puzzle};;"),   // not whole seconds
+            format!("2;H;0;4294967296;{puzzle};;"), // overflows u32
+            format!("2;H;0;00000000001;{puzzle};;"), // more than ten digits
+            format!("1;{puzzle};;;"),          // version 1, extra field
+            format!("1;{puzzle};"),            // version 1, missing field
         ] {
             assert_eq!(Game::decode(&bad), None, "{bad:?}");
         }
         assert!(decoded(&saved("", "")).is_some(), "control");
         assert_eq!(
-            Game::decode(&format!("2;2;4294967295;{puzzle};;")).map(|(g, t)| (g.mistakes(), t)),
-            Some((2, u32::MAX))
+            Game::decode(&format!("2;E;2;4294967295;{puzzle};;")).map(|(g, t)| (
+                g.difficulty(),
+                g.mistakes(),
+                t
+            )),
+            Some((Difficulty::Easy, 2, u32::MAX))
         );
     }
 
@@ -1408,12 +1599,12 @@ mod tests {
     fn decode_rejects_puzzles_without_a_unique_solution() {
         let empty = "0".repeat(CELLS);
         assert_eq!(Game::decode(&format!("1;{empty};;")), None);
-        assert_eq!(Game::decode(&format!("2;0;0;{empty};;")), None);
+        assert_eq!(Game::decode(&format!("2;H;0;0;{empty};;")), None);
         let mut clash = PUZZLE;
         clash[EMPTY as usize] = 5; // row 0 already has a 5
         let clash: String = clash.iter().map(|&v| char::from(b'0' + v)).collect();
         assert_eq!(Game::decode(&format!("1;{clash};;")), None);
-        assert_eq!(Game::decode(&format!("2;0;0;{clash};;")), None);
+        assert_eq!(Game::decode(&format!("2;M;0;0;{clash};;")), None);
     }
 
     #[test]
@@ -1464,10 +1655,11 @@ mod tests {
     }
 
     #[test]
-    fn decode_round_trips_mistakes_and_time() {
-        let game = with_mistakes(2);
+    fn decode_round_trips_level_mistakes_and_time() {
+        let mut game = with_mistakes(2);
+        game.difficulty = Difficulty::Easy;
         let text = game.encode(3725);
-        assert!(text.starts_with("2;2;3725;"), "{text}");
+        assert!(text.starts_with("2;E;2;3725;"), "{text}");
         assert_eq!(Game::decode(&text), Some((game, 3725)));
     }
 
@@ -1487,7 +1679,7 @@ mod tests {
     #[test]
     fn decode_checks_mistakes_against_the_moves() {
         let save = |mistakes: u8, moves: &str| {
-            decoded(&format!("2;{mistakes};0;{};2;{moves}", puzzle_text()))
+            decoded(&format!("2;H;{mistakes};0;{};2;{moves}", puzzle_text()))
         };
         // Up to the limit, earlier mistakes may have been undone.
         assert!(save(1, "").is_some());
@@ -1503,13 +1695,14 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_save_loads_with_no_mistakes_and_no_time() {
+    fn a_version_1_save_loads_as_hard_with_no_mistakes_and_no_time() {
         let puzzle = puzzle_text();
         // Exactly what the previous version wrote: two wrong digits on the
         // board, which do not count as mistakes, and cell 3 selected.
         let text = format!("1;{puzzle};3;2.1,3.1,3.6");
         let (game, elapsed) = Game::decode(&text).expect("version 1 still loads");
         assert_eq!(elapsed, 0);
+        assert_eq!(game.difficulty(), Difficulty::Hard);
         assert_eq!(game.mistakes(), 0);
         assert_eq!(game.selected(), Some(3));
         assert_eq!(game.board()[EMPTY as usize], 1);
@@ -1518,7 +1711,7 @@ mod tests {
         assert_eq!(game.history.len(), 3);
         // It is saved again in the current version and loads back the same.
         let again = game.encode(12);
-        assert_eq!(again, format!("2;0;12;{puzzle};3;2.1,3.1,3.6"));
+        assert_eq!(again, format!("2;H;0;12;{puzzle};3;2.1,3.1,3.6"));
         assert_eq!(Game::decode(&again), Some((game, 12)));
         // The old checks still apply to it.
         assert_eq!(Game::decode(&format!("1;{puzzle};;2.1")), None);
@@ -1538,7 +1731,8 @@ mod tests {
     #[test]
     fn restore_checks_the_same_rules_as_decode() {
         let mv = |cell, value| Move { cell, value };
-        let restore = |moves: &[Move], selected| Game::restore(PUZZLE, moves, 0, selected);
+        let restore =
+            |moves: &[Move], selected| Game::restore(PUZZLE, Difficulty::Hard, moves, 0, selected);
         assert!(restore(&[mv(EMPTY, 4)], Some(EMPTY)).is_some());
         assert!(restore(&[mv(GIVEN, 4)], Some(GIVEN)).is_none());
         assert!(restore(&[mv(EMPTY, 10)], Some(EMPTY)).is_none());
@@ -1546,7 +1740,7 @@ mod tests {
         assert!(restore(&[mv(u8::MAX, 4)], Some(EMPTY)).is_none());
         assert!(restore(&[], Some(81)).is_none());
         assert!(restore(&[mv(EMPTY, 4)], None).is_none());
-        assert!(Game::restore([0; CELLS], &[], 0, None).is_none());
+        assert!(Game::restore([0; CELLS], Difficulty::Hard, &[], 0, None).is_none());
         let restored = restore(&[], None).expect("fresh game");
         assert_eq!(restored, game());
     }

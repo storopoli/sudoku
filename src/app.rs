@@ -24,7 +24,8 @@ use crate::storage;
 ///
 /// The game starts from the one [saved](crate::storage) in the browser, if
 /// there is a valid one, and is saved again, with its time, after every
-/// change.
+/// change. Otherwise a new game starts at the level last chosen, or at
+/// [`Medium`](crate::game::Difficulty::Medium) on a first visit.
 ///
 /// It is designed to be used as the root of the web application,
 /// orchestrating the entire Sudoku game and its user interface.
@@ -35,15 +36,16 @@ use crate::storage;
 pub fn App() -> Element {
     // the whole game state, shared with every component,
     // resumed from the last visit when possible
-    let (game, elapsed) = use_hook(|| {
-        let (game, elapsed) = storage::load().unwrap_or_else(|| (Game::new(), 0));
-        (Signal::new(game), elapsed)
+    let (game, elapsed, level) = use_hook(|| {
+        let level = storage::load_level().unwrap_or_default();
+        let (game, elapsed) = storage::load().unwrap_or_else(|| (Game::new(level), 0));
+        (Signal::new(game), elapsed, level)
     });
     use_context_provider(|| game);
     let timer = use_timer(game, elapsed);
     // runs again whenever the game changes, but not on a tick
     use_effect(move || storage::save(&game.read(), timer.seconds()));
-    let new_game = use_new_game(timer);
+    let new_game = use_new_game(level, timer);
 
     rsx!(
         main {

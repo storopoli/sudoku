@@ -9,6 +9,7 @@
 //! - Generate random Sudoku puzzles.
 //! - Solve Sudoku puzzles programmatically.
 //! - Render Sudoku puzzles as interactive boards in a web interface using Dioxus.
+//! - Easy, Medium and Hard puzzles.
 //! - Hints, undo and highlighting of related, conflicting and wrong cells.
 //! - Up to three mistakes, and a timer.
 //! - The game in progress is saved in the browser and restored on the next
@@ -22,10 +23,10 @@
 //! use dioxus::prelude::*;
 //!
 //! use crate::components::board::SudokuBoard;
-//! use crate::game::Game;
+//! use crate::game::{Difficulty, Game};
 //!
 //! pub fn App() -> Element {
-//!     use_context_provider(|| Signal::new(Game::new()));
+//!     use_context_provider(|| Signal::new(Game::new(Difficulty::Easy)));
 //!     rsx!(SudokuBoard {})
 //! }
 //! ```
