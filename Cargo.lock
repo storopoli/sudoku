@@ -2662,7 +2662,6 @@ dependencies = [
 name = "sudoku-dioxus"
 version = "0.6.1"
 dependencies = [
- "anyhow",
  "dioxus",
  "getrandom 0.2.17",
  "rand 0.8.8",

@@ -10,33 +10,22 @@
 use dioxus::prelude::*;
 use document::Stylesheet;
 
-use crate::components::board::{InitialSudokuPuzzle, SudokuBoard, SudokuPuzzle, SudokuPuzzleMoves};
-
-/// Represents a Sudoku state with the values, as `u8`, of the 81 cells in a
-/// Sodoku game
-pub type SudokuState = [u8; 81];
+use crate::components::board::SudokuBoard;
+use crate::game::Game;
 
 /// This function sets up the main environment for
-/// the Sudoku game in a web browser, initializes the necessary state,
+/// the Sudoku game in a web browser, provides the game state,
+/// a single [`Signal<Game>`](Game), as context,
 /// and renders the main [`SudokuBoard()`] component.
 ///
 /// It is designed to be used as the root of the web application,
 /// orchestrating the entire Sudoku game and its user interface.
-///
-/// # Panics
-///
-/// The app will panic if fails to get initial Sudoku puzzle shared state.
 // `asset!` expands to a volatile read of a `&[u8]` (dioxus 0.7 / manganis)
 #[allow(clippy::volatile_composites)]
 #[component]
 pub fn App() -> Element {
-    // set initial puzzle
-    use_context_provider(|| Signal::new(InitialSudokuPuzzle::new()));
-
-    // set current sudoku and cache of user moves
-    let initial_sudoku = use_context::<Signal<InitialSudokuPuzzle>>().read().0;
-    use_context_provider(|| Signal::new(SudokuPuzzle(initial_sudoku)));
-    use_context_provider(|| Signal::new(SudokuPuzzleMoves(vec![initial_sudoku])));
+    // the whole game state, shared with every component
+    use_context_provider(|| Signal::new(Game::new()));
 
     rsx!(
         Stylesheet { href: asset!("/assets/style.css") }
