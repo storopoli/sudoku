@@ -60,12 +60,15 @@ pub struct CellProps {
 }
 
 /// The accessible name of the cell at `index` holding `value` (`0` when
-/// empty): its row and column, counted from 1, its digit or "empty", and
-/// whether it is a given and whether it is in conflict.
+/// empty).
 ///
-/// For example `"Row 1, column 3: 5, given"` or `"Row 9, column 9: empty"`.
+/// It gives the row and column, counted from 1, the digit or "empty", and
+/// then whether the cell is a given, a wrong entry, or in conflict.
+///
+/// For example `"Row 1, column 3: 5, given"`, `"Row 2, column 4: 7, wrong"`
+/// or `"Row 9, column 9: empty"`.
 #[must_use]
-pub fn label(index: u8, value: u8, given: bool, conflicting: bool) -> String {
+pub fn label(index: u8, value: u8, given: bool, wrong: bool, conflicting: bool) -> String {
     let (row, column) = (index / 9 + 1, index % 9 + 1);
     let mut label = if value == 0 {
         format!("Row {row}, column {column}: empty")
@@ -74,6 +77,9 @@ pub fn label(index: u8, value: u8, given: bool, conflicting: bool) -> String {
     };
     if given {
         label.push_str(", given");
+    }
+    if wrong {
+        label.push_str(", wrong");
     }
     if conflicting {
         label.push_str(", conflict");
@@ -134,7 +140,7 @@ pub fn Cell(props: CellProps) -> Element {
             id: "{index}",
             role: "option",
             aria_selected: if props.selected { "true" } else { "false" },
-            aria_label: label(index, props.value, props.given, props.conflicting),
+            aria_label: label(index, props.value, props.given, props.wrong, props.conflicting),
             tabindex: if props.focusable { "0" } else { "-1" },
             "{value}"
         }
@@ -147,20 +153,31 @@ mod tests {
 
     #[test]
     fn label_names_the_position_counted_from_one() {
-        assert_eq!(label(0, 0, false, false), "Row 1, column 1: empty");
-        assert_eq!(label(8, 0, false, false), "Row 1, column 9: empty");
-        assert_eq!(label(9, 0, false, false), "Row 2, column 1: empty");
-        assert_eq!(label(40, 0, false, false), "Row 5, column 5: empty");
-        assert_eq!(label(80, 0, false, false), "Row 9, column 9: empty");
+        assert_eq!(label(0, 0, false, false, false), "Row 1, column 1: empty");
+        assert_eq!(label(8, 0, false, false, false), "Row 1, column 9: empty");
+        assert_eq!(label(9, 0, false, false, false), "Row 2, column 1: empty");
+        assert_eq!(label(40, 0, false, false, false), "Row 5, column 5: empty");
+        assert_eq!(label(80, 0, false, false, false), "Row 9, column 9: empty");
     }
 
     #[test]
     fn label_says_what_the_cell_holds() {
-        assert_eq!(label(2, 5, true, false), "Row 1, column 3: 5, given");
-        assert_eq!(label(12, 7, false, false), "Row 2, column 4: 7");
-        assert_eq!(label(12, 7, false, true), "Row 2, column 4: 7, conflict");
+        assert_eq!(label(2, 5, true, false, false), "Row 1, column 3: 5, given");
+        assert_eq!(label(12, 7, false, false, false), "Row 2, column 4: 7");
         assert_eq!(
-            label(2, 5, true, true),
+            label(12, 7, false, false, true),
+            "Row 2, column 4: 7, conflict"
+        );
+        assert_eq!(
+            label(12, 7, false, true, false),
+            "Row 2, column 4: 7, wrong"
+        );
+        assert_eq!(
+            label(12, 7, false, true, true),
+            "Row 2, column 4: 7, wrong, conflict"
+        );
+        assert_eq!(
+            label(2, 5, true, false, true),
             "Row 1, column 3: 5, given, conflict"
         );
     }

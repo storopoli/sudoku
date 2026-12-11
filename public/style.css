@@ -60,6 +60,9 @@
     --success-text: #a9e5b7;
     --on-accent: #0c1220;
     --backdrop: rgb(0 0 0 / 65%);
+    --wrong-text: #ffb3b8;
+    --danger: #3a161c;
+    --danger-text: #ffc2c5;
   }
 }
 
@@ -299,8 +302,7 @@ button.hint {
   margin: 0;
 }
 
-button.play-again,
-.dialog button.confirm {
+button.play-again {
   padding: 4px 20px;
   background: var(--accent);
   color: var(--on-accent);
@@ -309,8 +311,7 @@ button.play-again,
 }
 
 @media (hover: hover) {
-  button.play-again:hover,
-  .dialog button.confirm:hover {
+  button.play-again:hover {
     background: var(--text);
   }
 }
@@ -456,7 +457,7 @@ button.play-again,
 }
 
 /* Mistakes. A wrong digit is marked for as long as it is on the board,
-   in the conflict colour with a dark red digit, whether or not it clashes
+   in the conflict colour with a red digit, whether or not it clashes
    with another cell. */
 .board > div.wrong {
   background: var(--conflict);
