@@ -4,12 +4,13 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{app_title}</title>
-        <meta name="description" content="Sudoku in the browser: no ads, no tracking, works offline." />
+        <meta name="description" content="Sudoku in the browser: free, no ads, works offline." />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="apple-touch-icon" href="/favicon_192x192.png" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="stylesheet" href="/style.css" />
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#10151f" media="(prefers-color-scheme: dark)" />
         <script>
             if ("serviceWorker" in navigator) {
                 // Earlier deploys registered a worker under /assets/ that never

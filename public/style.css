@@ -2,11 +2,13 @@
  *
  * Served as a plain file and linked from index.html, so it applies on first
  * paint, before the app has loaded. Every colour is a custom property in
- * :root; change them there.
+ * :root, once for light and once for dark; change them there.
  */
 
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  color-scheme: light dark;
 
   --bg: #ffffff;
   --text: #1f2a3d; /* givens and headings */
@@ -31,6 +33,31 @@
   --gap: 8px; /* space between buttons */
   --board-max: 540px;
   --side-min: 260px; /* narrowest controls column in landscape */
+}
+
+/* Dark, when the device asks for it. The same names with the same roles;
+   index.html carries the matching theme-color. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10151f;
+    --text: #e8edf6;
+    --accent: #9dbcff;
+    --line: #3b4659;
+    --line-strong: #93a1b8;
+    --related: #1b2740;
+    --selected: #2a4577;
+    --conflict: #6e2430;
+    --button: #1d2636;
+    --button-hover: #283349;
+    --button-active: #344360;
+    --focus: #9dbcff;
+    --cell-focus: #fb923c;
+    --solved: #15331f;
+    --success: #15331f;
+    --success-text: #a9e5b7;
+    --on-accent: #0c1220;
+    --backdrop: rgb(0 0 0 / 65%);
+  }
 }
 
 *,
@@ -302,6 +329,7 @@ button.play-again,
   max-height: 100%;
   overflow: auto;
   padding: 20px;
+  border: 1px solid var(--line); /* its edge, where the dimmed page is as dark as the dialog */
   border-radius: 14px;
   background: var(--bg);
   color: var(--text);
