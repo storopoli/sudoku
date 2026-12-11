@@ -22,6 +22,22 @@ This is the fastest Sudoku game in the West!
 After seeing my mom playing her favorite game in an ad-plagued spyware in
 her mobile phone, I've built this for her.
 
+## Development
+
+You need the Rust toolchain pinned in `rust-toolchain.toml` and the
+[Dioxus CLI](https://dioxuslabs.com/learn/0.7/getting_started/) (`dx`)
+at the same version as the `dioxus` crate in `Cargo.toml`.
+
+```bash
+# Serve with hot reload
+dx serve
+
+# Build the release bundle into dist/public,
+# then restore the icons and write the service worker cache list
+dx bundle --web --release
+scripts/finish-bundle.sh dist/public
+```
+
 ## License
 
 The source code is licensed under a

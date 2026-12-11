@@ -50,7 +50,7 @@ use dioxus::launch;
 #[cfg(debug_assertions)]
 use dioxus::logger::tracing::Level;
 #[cfg(debug_assertions)]
-use log::info;
+use dioxus::logger::tracing::info;
 
 pub mod app;
 pub mod components;

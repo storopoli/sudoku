@@ -4,6 +4,3 @@
 *.xml   text
 *.yaml  text
 *.yml   text
-
-# PWA Builder template
-*.js linguist-generated

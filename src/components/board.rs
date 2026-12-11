@@ -255,12 +255,12 @@ pub fn HintButton() -> Element {
         class: "input icon hint",
         onclick: move |_| {
             #[cfg(debug_assertions)]
-            log::info!("entering hint button onclick event handler");
+            dioxus::logger::tracing::info!("entering hint button onclick event handler");
 
             // If there are conflicting cells, remove all of them
             if !conflicting.read().0.is_empty() {
                 #[cfg(debug_assertions)]
-                log::info!("conflicting cells found, removing them");
+                dioxus::logger::tracing::info!("conflicting cells found, removing them");
 
                 let mut current_sudoku = current_sudoku;
                 let conflicting_cells = get_all_conflicting_cells(&current_sudoku);
@@ -289,7 +289,7 @@ pub fn HintButton() -> Element {
             // If the sudoku is not complete, then update the states
             if sudoku.read().0.contains(&0) {
                 #[cfg(debug_assertions)]
-                log::info!("sudoku is not complete, updating states");
+                dioxus::logger::tracing::info!("sudoku is not complete, updating states");
 
                 // get the last clicked cell
                 let last_clicked = find_changed_cell(&sudoku.read().0, &new_sudoku)
