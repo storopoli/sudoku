@@ -10,6 +10,7 @@
 use dioxus::prelude::*;
 
 use crate::components::board::SudokuBoard;
+use crate::components::new_game::{NewGameDialog, use_new_game};
 use crate::game::Game;
 use crate::storage;
 
@@ -34,10 +35,13 @@ pub fn App() -> Element {
         use_context_provider(|| Signal::new(storage::load().unwrap_or_default()));
     // runs again whenever the game changes
     use_effect(move || storage::save(&game.read()));
+    let new_game = use_new_game();
 
     rsx!(
         main {
             class: "app",
+            // only the new game question can be reached while it is open
+            inert: new_game.is_asking().then_some(true),
             h1 { "Sudoku" }
 
             SudokuBoard {}
@@ -59,5 +63,7 @@ pub fn App() -> Element {
                 }
             }
         }
+
+        NewGameDialog {}
     )
 }

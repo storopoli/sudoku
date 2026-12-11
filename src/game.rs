@@ -10,7 +10,7 @@
 //!
 //! No method panics, whatever its input: actions that make no sense in the
 //! current state (entering a digit with nothing selected, changing a given,
-//! undoing a fresh game, ...) do nothing.
+//! undoing a fresh game, any move on a solved game, ...) do nothing.
 //!
 //! A game can be written to a short line of text with [`Game::encode`] and
 //! read back with [`Game::decode`], so it survives the page being closed.
@@ -43,8 +43,9 @@ pub struct Move {
 ///
 /// - `solution` is the unique solution of `puzzle`.
 /// - Every [`Move`] in `history` targets a cell that is empty in `puzzle`
-///   (so the givens never change) and stores a value in `0..=9` that
-///   differs from the cell's value before the move.
+///   (so the givens never change), stores a value in `0..=9` that differs
+///   from the cell's value before the move, and was made before the board
+///   was solved: a solved game is final.
 /// - `selected` is either `None` or a cell index in `0..81`, and is never
 ///   `None` once a move has been made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,9 +156,20 @@ impl Game {
     }
 
     /// Whether the board matches the solution.
+    ///
+    /// A solved game is final: [`enter`](Self::enter),
+    /// [`erase`](Self::erase), [`hint`](Self::hint) and
+    /// [`undo`](Self::undo) do nothing on it.
     #[must_use]
     pub fn is_solved(&self) -> bool {
         self.board() == self.solution
+    }
+
+    /// Whether the player has made at least one move on a game that is not
+    /// solved yet, i.e. whether starting a new game would throw work away.
+    #[must_use]
+    pub fn is_in_progress(&self) -> bool {
+        !self.history.is_empty() && !self.is_solved()
     }
 
     /// Selects `cell`, which may be a given. Out-of-range cells are ignored.
@@ -204,11 +216,12 @@ impl Game {
 
     /// The rule every recorded move obeys, live or replayed by
     /// [`restore`](Self::restore): on `board`, `cell` may take `value` if it
-    /// is a cell of the board and not a given, and `value` is in `0..=9` and
-    /// differs from what the cell holds.
+    /// is a cell of the board and not a given, `value` is in `0..=9` and
+    /// differs from what the cell holds, and the board is not solved yet.
     fn allows(&self, board: &Board, cell: u8, value: u8) -> bool {
         value <= 9
             && !self.is_given(cell)
+            && *board != self.solution
             && board
                 .get(usize::from(cell))
                 .is_some_and(|&current| current != value)
@@ -223,6 +236,9 @@ impl Game {
     /// Returns the cell that changed.
     pub fn hint<R: Rng + ?Sized>(&mut self, rng: &mut R) -> Option<u8> {
         let board = self.board();
+        if board == self.solution {
+            return None;
+        }
         let pick = |wanted: fn(u8, u8) -> bool| -> Vec<u8> {
             cells()
                 .zip(board.iter().zip(self.solution.iter()))
@@ -243,10 +259,13 @@ impl Game {
 
     /// Takes back the last move and selects the cell it changed.
     ///
-    /// Does nothing on a game without moves.
+    /// Does nothing on a game without moves or on a solved game.
     ///
     /// Returns the cell that changed back.
     pub fn undo(&mut self) -> Option<u8> {
+        if self.is_solved() {
+            return None;
+        }
         let mv = self.history.pop()?;
         self.selected = Some(mv.cell);
         Some(mv.cell)
@@ -266,8 +285,8 @@ impl Game {
     ///
     /// Returns `None` if the puzzle is not uniquely solvable, if any move
     /// would be refused during play (a given, a cell above 80, a value
-    /// above 9, a move that changes nothing), or if `selected` is out of
-    /// range or missing after a move.
+    /// above 9, a move that changes nothing or comes after the board was
+    /// solved), or if `selected` is out of range or missing after a move.
     #[must_use]
     pub fn restore(puzzle: Board, moves: &[Move], selected: Option<u8>) -> Option<Self> {
         let mut game = Self::from_puzzle(puzzle)?;
@@ -646,6 +665,83 @@ mod tests {
         assert!(!wrong.is_solved());
     }
 
+    // ---- a solved game is final ----
+
+    /// Solves the test puzzle by hand, leaving `last` (an empty cell of the
+    /// puzzle) for the final move.
+    fn solved_game(last: u8) -> Game {
+        let mut game = game();
+        for cell in empty_cells(&game).into_iter().filter(|&c| c != last) {
+            game.select(cell);
+            game.enter(SOLUTION[usize::from(cell)]);
+        }
+        game.select(last);
+        assert!(game.enter(SOLUTION[usize::from(last)]));
+        assert!(game.is_solved());
+        game
+    }
+
+    #[test]
+    fn solved_game_ignores_digits_erase_hint_and_undo() {
+        let mut game = solved_game(EMPTY);
+        let before = game.clone();
+        for cell in [EMPTY, GIVEN, 3, 80] {
+            game.select(cell);
+            for digit in 0..=u8::MAX {
+                assert!(!game.enter(digit));
+            }
+            assert!(!game.erase());
+            assert_eq!(game.hint(&mut rng()), None);
+            assert_eq!(game.undo(), None);
+            assert!(game.is_solved());
+        }
+        assert_eq!(game.history, before.history);
+        assert_eq!(game.board(), SOLUTION);
+    }
+
+    #[test]
+    fn solved_game_can_still_select_and_start_over() {
+        let mut game = solved_game(EMPTY);
+        assert!(game.select(GIVEN));
+        assert_eq!(game.selected(), Some(GIVEN));
+        game.new_game();
+        assert!(!game.is_solved());
+        assert_eq!(game.history, Vec::<Move>::new());
+    }
+
+    #[test]
+    fn solving_by_hints_is_final_too() {
+        let mut game = game();
+        while game.hint(&mut rng()).is_some() {}
+        assert!(game.is_solved());
+        let moves = game.history.len();
+        game.select(EMPTY);
+        assert!(!game.erase());
+        assert_eq!(game.undo(), None);
+        assert_eq!(game.history.len(), moves);
+    }
+
+    #[test]
+    fn in_progress_needs_a_move_and_an_unsolved_board() {
+        let mut game = game();
+        assert!(!game.is_in_progress(), "fresh game");
+        game.select(EMPTY);
+        assert!(!game.is_in_progress(), "selecting is not a move");
+        game.enter(4);
+        assert!(game.is_in_progress());
+        game.erase();
+        assert!(game.is_in_progress(), "erasing is a move too");
+        game.undo();
+        game.undo();
+        assert!(!game.is_in_progress(), "everything undone");
+        assert!(!solved_game(EMPTY).is_in_progress(), "solved");
+        assert!(
+            !Game::from_puzzle(SOLUTION)
+                .expect("solved grid")
+                .is_in_progress()
+        );
+    }
+
     // ---- hint ----
 
     #[test]
@@ -1000,6 +1096,18 @@ mod tests {
     }
 
     #[test]
+    fn decode_round_trips_a_solved_game_which_stays_final() {
+        let game = solved_game(EMPTY);
+        let mut loaded = Game::decode(&game.encode()).expect("valid save");
+        assert_eq!(loaded, game);
+        assert!(loaded.is_solved());
+        assert_eq!(loaded.undo(), None);
+        loaded.select(EMPTY);
+        assert!(!loaded.erase());
+        assert_eq!(loaded, game);
+    }
+
+    #[test]
     fn decode_rejects_other_versions_and_malformed_text() {
         let puzzle = puzzle_text();
         for bad in [
@@ -1090,6 +1198,15 @@ mod tests {
             Game::decode(&saved("2", "2.4,2.0,2.9")).is_some(),
             "control"
         );
+    }
+
+    #[test]
+    fn decode_rejects_moves_after_the_board_is_solved() {
+        let game = solved_game(EMPTY);
+        let text = game.encode();
+        for extra in [",2.1", ",2.0", ",3.4"] {
+            assert_eq!(Game::decode(&format!("{text}{extra}")), None, "{extra:?}");
+        }
     }
 
     #[test]

@@ -23,6 +23,13 @@
                 });
                 navigator.serviceWorker.register("/sw.js", { scope: "/" });
             }
+            // Esc answers "Keep playing" to the new game question (see
+            // src/components/new_game.rs for why this is not in Rust).
+            addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                    document.querySelector(".dialog .keep")?.click();
+                }
+            });
         </script>
         {style_include}
     </head>

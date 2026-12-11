@@ -20,6 +20,11 @@
   --button-hover: #dce6f4;
   --button-active: #c5d6ee;
   --focus: #2b4c9b;
+  --solved: #e3f4e6; /* every cell once the puzzle is solved */
+  --success: #e3f4e6; /* the solved message */
+  --success-text: #1c5a2b;
+  --on-accent: #ffffff; /* text on accent-coloured buttons */
+  --backdrop: rgb(15 23 42 / 55%); /* behind the new game question */
 
   --gutter: 12px; /* space between the page edge and the board */
   --gap: 8px; /* space between buttons */
@@ -134,6 +139,11 @@ h1 {
   background: var(--conflict);
 }
 
+.board.solved > div {
+  background: var(--solved);
+  box-shadow: none;
+}
+
 /* Controls: digits 1 to 5, then 6 to 9 and Erase, then the actions.
    Every button is at least 44x44 from 320px wide up. */
 .pad,
@@ -179,13 +189,18 @@ button {
 }
 
 @media (hover: hover) {
-  button:hover {
+  button:hover:not(:disabled) {
     background: var(--button-hover);
   }
 }
 
-button:active {
+button:active:not(:disabled) {
   background: var(--button-active);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 button:focus-visible,
@@ -199,13 +214,19 @@ button.number {
   line-height: 1;
 }
 
-/* The icons are masks painted in the text colour. */
+/* The icons are masks painted in the text colour, over a text label. */
 .glyph {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   background-color: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
+}
+
+.label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 button.delete {
@@ -224,12 +245,97 @@ button.hint {
   --icon: url('data:image/svg+xml;base64,CjxzdmcgZGF0YS1zbG90PSJpY29uIiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlPSIjM2I1OWE5IiB2aWV3Qm94PSIwIDAgMjQgMjQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgYXJpYS1oaWRkZW49InRydWUiPgogIDxwYXRoIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTEyIDE4di01LjI1bTAgMGE2LjAxIDYuMDEgMCAwIDAgMS41LS4xODltLTEuNS4xODlhNi4wMSA2LjAxIDAgMCAxLTEuNS0uMTg5bTMuNzUgNy40NzhhMTIuMDYgMTIuMDYgMCAwIDEtNC41IDBtMy43NSAyLjM4M2ExNC40MDYgMTQuNDA2IDAgMCAxLTMgME0xNC4yNSAxOHYtLjE5MmMwLS45ODMuNjU4LTEuODIzIDEuNTA4LTIuMzE2YTcuNSA3LjUgMCAxIDAtNy41MTcgMGMuODUuNDkzIDEuNTA5IDEuMzMzIDEuNTA5IDIuMzE2VjE4Ij48L3BhdGg+Cjwvc3ZnPgo=');
 }
 
-/* The project link, kept apart from the buttons above it. */
+/* Shown once the puzzle is solved. Empty, it takes no room. */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--success);
+  color: var(--success-text);
+  font-size: 1.25rem;
+}
+
+.status:empty {
+  position: absolute;
+  padding: 0;
+}
+
+.status p {
+  margin: 0;
+}
+
+button.play-again,
+.dialog button.confirm {
+  padding: 4px 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  button.play-again:hover,
+  .dialog button.confirm:hover {
+    background: var(--text);
+  }
+}
+
+/* The new game question: a dialog over a dimmed page. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gutter);
+  background: var(--backdrop);
+}
+
+.dialog {
+  width: min(400px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+  font-size: 1.375rem;
+}
+
+.dialog p {
+  margin: 0 0 20px;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+
+.dialog-actions button {
+  flex: 1 1 140px;
+  font-size: 1.125rem;
+}
+
+/* The project link, under the buttons where a thumb lands, so it is kept
+   well apart from them. */
 .footer {
   display: flex;
   justify-content: center;
-  margin-top: 16px;
-  padding-top: 8px;
+  margin-top: 20px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -257,9 +363,10 @@ button.hint {
     padding: var(--gutter);
     display: grid;
     grid-template-columns: auto minmax(var(--side-min), 360px);
-    grid-template-rows: auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto 1fr;
     grid-template-areas:
       "board title"
+      "board status"
       "board pad"
       "board actions"
       "board footer";
@@ -284,6 +391,10 @@ button.hint {
     grid-area: title;
   }
 
+  .status {
+    grid-area: status;
+  }
+
   .pad {
     grid-area: pad;
   }
@@ -294,6 +405,6 @@ button.hint {
 
   .footer {
     grid-area: footer;
-    margin-top: 4px;
+    margin-top: 8px;
   }
 }
