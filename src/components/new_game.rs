@@ -15,9 +15,9 @@
 //!
 //! Either way the dialog closes and focus goes back to the "New" button.
 //!
-//! <kbd>Esc</kbd> is a small script in `index.html` that presses "Keep
+//! <kbd>Esc</kbd> is handled by `public/keys.js`, which presses "Keep
 //! playing": any Dioxus keyboard handler links its whole keyboard event
-//! conversion, about 26 KB of wasm, for this one key.
+//! conversion, about 26 KB of wasm.
 
 use std::rc::Rc;
 
