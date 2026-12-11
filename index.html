@@ -1,16 +1,28 @@
 <!doctype html>
-<html>
+<html lang="en">
     <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{app_title}</title>
+        <meta name="description" content="Sudoku in the browser: no ads, no tracking, works offline." />
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="apple-touch-icon" href="/favicon_192x192.png" />
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#ffffff" />
         <script>
             if ("serviceWorker" in navigator) {
-                navigator.serviceWorker.register("/{base_path}/assets/sw.js");
+                // Earlier deploys registered a worker under /assets/ that never
+                // controlled the page; drop it.
+                navigator.serviceWorker.getRegistrations().then((registrations) => {
+                    for (const registration of registrations) {
+                        if (new URL(registration.scope).pathname !== "/") {
+                            registration.unregister();
+                        }
+                    }
+                });
+                navigator.serviceWorker.register("/sw.js", { scope: "/" });
             }
         </script>
-        <link rel="manifest" href="manifest.json" />
-        <meta content="text/html;charset=utf-8" http-equiv="Content-Type" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta charset="UTF-8" />
         {style_include}
     </head>
     <body>

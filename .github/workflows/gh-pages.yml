@@ -3,7 +3,7 @@ name: GitHub Pages
 env:
   CARGO_TERM_COLOR: always
   # Keep in step with the `dioxus` version in Cargo.toml.
-  DIOXUS_VERSION: 0.6.3
+  DIOXUS_VERSION: 0.7.10
 
 on:
   push:
@@ -32,11 +32,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install Dioxus CLI (prebuilt)
         run: |
-          curl -sSfL "https://github.com/DioxusLabs/dioxus/releases/download/v${DIOXUS_VERSION}/dx-x86_64-unknown-linux-gnu-v${DIOXUS_VERSION}.tar.gz" \
+          curl -sSfL "https://github.com/DioxusLabs/dioxus/releases/download/v${DIOXUS_VERSION}/dx-x86_64-unknown-linux-gnu.tar.gz" \
             | tar xz -C "$HOME/.cargo/bin" dx
           dx --version
       - name: Build app
-        run: dx bundle --release
+        run: dx bundle --web --release --debug-symbols=false
+      - name: Restore the icons and write the service worker precache list
+        run: scripts/finish-bundle.sh dist/public
       - name: Deploy Project 🚀
         if: github.event_name == 'push'
         uses: JamesIves/github-pages-deploy-action@v4
