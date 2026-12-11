@@ -2,12 +2,22 @@ name: GitHub Pages
 
 env:
   CARGO_TERM_COLOR: always
+  # Keep in step with the `dioxus` version in Cargo.toml.
   DIOXUS_VERSION: 0.6.3
 
 on:
   push:
     branches:
       - main
+  # Pull requests build the bundle but do not deploy it.
+  pull_request: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-deploy:
@@ -15,18 +25,20 @@ jobs:
     permissions:
       # For the push to `gh-pages` branch.
       contents: write
-      pages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - uses: actions/checkout@v7
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - name: Install Dioxus
-        run: cargo install dioxus-cli@${{ env.DIOXUS_VERSION }}
+      - name: Install Dioxus CLI (prebuilt)
+        run: |
+          curl -sSfL "https://github.com/DioxusLabs/dioxus/releases/download/v${DIOXUS_VERSION}/dx-x86_64-unknown-linux-gnu-v${DIOXUS_VERSION}.tar.gz" \
+            | tar xz -C "$HOME/.cargo/bin" dx
+          dx --version
       - name: Build app
         run: dx bundle --release
       - name: Deploy Project 🚀
+        if: github.event_name == 'push'
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: gh-pages
