@@ -4,8 +4,8 @@
 //
 // Every key acts through the page's own controls, a click on a cell or a
 // button, so it follows the same rules as a tap: givens never change, the
-// buttons of a solved game are disabled and ignore clicks, and nothing but
-// the new game question answers while it is open. A Dioxus keyboard handler
+// buttons of a finished game are disabled and ignore clicks, and nothing but
+// the new game dialog answers while it is open. A Dioxus keyboard handler
 // would link about 26 KB of wasm for this; these few lines cost nothing.
 //
 //   1 to 9                      enter the digit in the selected cell
@@ -15,7 +15,7 @@
 //   Ctrl+Z, Cmd+Z               undo
 //   H                           hint
 //   N                           new game
-//   Esc                         "Keep playing", while the question is open
+//   Esc                         "Keep playing", while the dialog is open
 //
 // Keys held with Ctrl, Cmd or Alt are left to the browser, but for undo.
 // Undo, hint and new game ignore key repeat: holding a key does it once.
@@ -83,7 +83,8 @@
       return;
     }
     if (document.querySelector(".dialog")) {
-      // only the new game question answers while it is open
+      // only the new game dialog answers while it is open; its level
+      // buttons take Tab, Enter and Space like any button
       if (event.key === "Escape") {
         press(".dialog .keep");
       }
