@@ -17,15 +17,18 @@
 use dioxus::prelude::*;
 
 use crate::components::cell::Cell;
+use crate::components::new_game::{NewButton, NewGame};
 use crate::game::{Game, are_peers};
 
 /// Component Props for [`NumberButton`]
 ///
 /// - `number: u8`: the digit rendered in the button, which the button writes
 ///   to the selected cell.
+/// - `disabled: bool`: whether the button is off, as on a solved game.
 #[derive(Props, Copy, Clone, PartialEq, Eq)]
 struct NumberButtonProps {
     number: u8,
+    disabled: bool,
 }
 
 /// Component to render a number button
@@ -39,7 +42,8 @@ fn NumberButton(props: NumberButtonProps) -> Element {
 
     rsx!(
         button {
-            class: "input number",
+            class: "number",
+            disabled: props.disabled,
             onclick: move |_| {
                 game.write().enter(number);
             },
@@ -48,79 +52,82 @@ fn NumberButton(props: NumberButtonProps) -> Element {
     )
 }
 
-/// Component to render a delete button
+/// Component Props for [`IconButton`]
 ///
-/// This component renders a "Delete" button.
-/// When activated, it empties the selected cell, unless it is a given.
-#[component]
-fn DeleteButton() -> Element {
-    let mut game = use_context::<Signal<Game>>();
+/// - `kind: &'static str`: the CSS class that picks the button's icon.
+/// - `label: &'static str`: the text under the icon, which is also the
+///   button's accessible name.
+/// - `disabled: bool`: whether the button is off, as on a solved game.
+/// - `onclick: EventHandler<MouseEvent>`: what the button does.
+#[derive(Props, Clone, PartialEq)]
+struct IconButtonProps {
+    kind: &'static str,
+    label: &'static str,
+    disabled: bool,
+    onclick: EventHandler<MouseEvent>,
+}
 
+/// Component to render a button that shows an icon over a text label
+///
+/// The icon is drawn by the stylesheet from the button's `kind` class and
+/// hidden from assistive technology; the label names the button.
+#[component]
+fn IconButton(props: IconButtonProps) -> Element {
     rsx!(button {
-        class: "input icon delete",
-        onclick: move |_| {
-            game.write().erase();
+        class: "icon {props.kind}",
+        disabled: props.disabled,
+        onclick: move |event| props.onclick.call(event),
+        span { class: "glyph", aria_hidden: "true" }
+        span { class: "label", "{props.label}" }
+    })
+}
+
+/// Component to render the solved message.
+///
+/// The live region is always in the page, so that screen readers announce
+/// the message when it appears; it is empty until the puzzle is solved.
+/// The message offers a new game, which starts at once: a solved game has
+/// nothing left to lose.
+#[component]
+fn SolvedMessage(solved: bool) -> Element {
+    let game = use_context::<Signal<Game>>();
+    let new_game = use_context::<NewGame>();
+
+    rsx!(div {
+        class: "status",
+        role: "status",
+        if solved {
+            p {
+                strong { "Solved!" }
+                " Well done."
+            }
+            button {
+                class: "play-again",
+                onclick: move |_| new_game.request(game),
+                "New game"
+            }
         }
     })
 }
 
-/// Component to render a new button
-///
-/// This component renders a "New Game" button.
-/// When activated, all current state is dropped and the board is drawn with a
-/// fresh new puzzle for the user.
-#[component]
-fn NewButton() -> Element {
-    let mut game = use_context::<Signal<Game>>();
-
-    rsx!(button {
-        class: "input icon new",
-        onclick: move |_| {
-            game.write().new_game();
-        }
-    })
-}
-
-/// Component to render an undo button
-///
-/// This component renders an "Undo" button.
-/// When activated, the last move (a digit, a deletion or a hint) is taken
-/// back and the cell it changed is selected.
-/// It does nothing when there is no move to take back.
-#[component]
-fn UndoButton() -> Element {
-    let mut game = use_context::<Signal<Game>>();
-
-    rsx!(button {
-        class: "input icon undo",
-        onclick: move |_| {
-            game.write().undo();
-        }
-    })
-}
-
-/// Component to render a hint button
-///
-/// This component renders a "Hint" button.
-/// When activated, it fills one empty cell with its correct value, or, on a
-/// full board, corrects one wrong entry, and selects that cell.
-/// See [`Game::hint`].
-#[component]
-pub fn HintButton() -> Element {
-    let mut game = use_context::<Signal<Game>>();
-
-    rsx!(button {
-        class: "input icon hint",
-        onclick: move |_| {
-            game.write().hint(&mut rand::thread_rng());
-        }
-    })
-}
-
-/// Component to render a Sudoku board.
+/// Component to render a Sudoku board and its controls.
 ///
 /// This component renders the board of the [`Game`] found in context,
-/// followed by the number, delete, hint, undo and new game buttons.
+/// the solved message, the number pad (digits 1 to 9 and an erase button,
+/// laid out as two rows of five by the stylesheet) and the hint, undo and
+/// new game buttons:
+///
+/// - The digits write themselves to the selected cell, unless it is a given.
+/// - Erase empties the selected cell, unless it is a given.
+/// - Hint fills one empty cell with its correct value, or, on a full board,
+///   corrects one wrong entry, and selects that cell. See [`Game::hint`].
+/// - Undo takes back the last move (a digit, a deletion or a hint) and
+///   selects the cell it changed.
+/// - New drops the current game for a fresh puzzle, after asking if there
+///   is work to lose. See [`NewGame`].
+///
+/// Once the puzzle is solved, every button but New is off: a solved game is
+/// final.
 ///
 /// Each cell in the board is represented as a [`Cell`].
 /// Cells that were generated by the initial puzzle are givens,
@@ -128,11 +135,12 @@ pub fn HintButton() -> Element {
 #[allow(clippy::module_name_repetitions)]
 #[component]
 pub fn SudokuBoard() -> Element {
-    let game = use_context::<Signal<Game>>();
-    let game = game.read();
-    let board = game.board();
-    let conflicts = game.conflicts();
-    let selected = game.selected();
+    let mut game = use_context::<Signal<Game>>();
+    let state = game.read();
+    let board = state.board();
+    let conflicts = state.conflicts();
+    let selected = state.selected();
+    let solved = state.is_solved();
 
     let cells = (0..81u8)
         .zip(board)
@@ -142,36 +150,59 @@ pub fn SudokuBoard() -> Element {
                 key: "{index}",
                 index,
                 value,
-                given: game.is_given(index),
+                given: state.is_given(index),
                 selected: selected == Some(index),
                 related: selected.is_some_and(|s| are_peers(s, index)),
                 conflicting,
             })
         });
 
-    rsx!(div {
-        id: "container",
+    rsx!(
+        div {
+            id: "container",
+            class: if solved { "board solved" } else { "board" },
+            {cells}
+        }
 
-        // Render Cells
-        {cells}
+        SolvedMessage { solved }
 
-        // Render NumberButtons
-        for number in 1..=9 {
-            NumberButton {
-                number
+        div {
+            class: "pad",
+            for number in 1..=9 {
+                NumberButton {
+                    number,
+                    disabled: solved,
+                }
+            }
+            IconButton {
+                kind: "delete",
+                label: "Erase",
+                disabled: solved,
+                onclick: move |_| {
+                    game.write().erase();
+                },
             }
         }
 
-        // Render DeleteButton
-        DeleteButton {}
-
-        // Render HintButton
-        HintButton {}
-
-        // Render UndoButton
-        UndoButton {}
-
-        // Render NewButton
-        NewButton {}
-    })
+        div {
+            class: "actions",
+            IconButton {
+                kind: "hint",
+                label: "Hint",
+                disabled: solved,
+                onclick: move |_| {
+                    game.write().hint(&mut rand::thread_rng());
+                },
+            }
+            IconButton {
+                kind: "undo",
+                label: "Undo",
+                disabled: solved,
+                onclick: move |_| {
+                    game.write().undo();
+                },
+            }
+            NewButton {}
+        }
+    )
 }

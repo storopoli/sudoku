@@ -8,6 +8,7 @@
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="apple-touch-icon" href="/favicon_192x192.png" />
         <link rel="manifest" href="/manifest.json" />
+        <link rel="stylesheet" href="/style.css" />
         <meta name="theme-color" content="#ffffff" />
         <script>
             if ("serviceWorker" in navigator) {
@@ -22,6 +23,13 @@
                 });
                 navigator.serviceWorker.register("/sw.js", { scope: "/" });
             }
+            // Esc answers "Keep playing" to the new game question (see
+            // src/components/new_game.rs for why this is not in Rust).
+            addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                    document.querySelector(".dialog .keep")?.click();
+                }
+            });
         </script>
         {style_include}
     </head>

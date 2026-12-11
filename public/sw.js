@@ -3,7 +3,8 @@
 // Offline support for the Sudoku PWA.
 //
 // `dx bundle` content-hashes everything under /assets/, so a deploy is fully
-// described by index.html plus that set of files. scripts/finish-bundle.sh
+// described by index.html, that set of files and the few unhashed files
+// copied from public/. scripts/finish-bundle.sh
 // fills in the two tokens below after each build: the version changes with
 // every deploy (so the browser sees a new worker and old caches get dropped)
 // and the list names every file of the bundle. dx minifies this file, so the
@@ -37,6 +38,14 @@ self.addEventListener("fetch", (event) => {
     // Network first so an online visit always gets the current index.html
     // (and therefore the current hashed assets); cached copy when offline.
     event.respondWith(fetch(request).catch(() => caches.match("/")));
+    return;
+  }
+
+  if (!new URL(request.url).pathname.startsWith("/assets/")) {
+    // Files from public/ (style.css, the manifest, icons) keep their names
+    // across deploys: network first, so a new index.html never meets a
+    // stale stylesheet from the previous deploy's cache.
+    event.respondWith(fetch(request).catch(() => caches.match(request)));
     return;
   }
 

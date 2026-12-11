@@ -13,6 +13,8 @@ sudoku = "0.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2.16", features = ["js"] }
+# Already in the tree through dioxus; we only need `localStorage`.
+web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
 
 [lints.rust]
 unsafe_code = "forbid" # Forbid unsafe code
