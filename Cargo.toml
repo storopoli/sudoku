@@ -8,11 +8,9 @@ readme = "README.md"
 
 [dependencies]
 anyhow = "1.0.98"
-dioxus = { version = "0.6.3", features = ["web"] }
+dioxus = { version = "0.7.10", features = ["web"] }
 rand = "0.8.5"
 sudoku = "0.8"
-# Dioxus debug
-log = "0.4.27"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2.16", features = ["js"] }
@@ -25,21 +23,14 @@ enum_glob_use = "deny"                       # Deny `use Enum::*`
 pedantic = { level = "deny", priority = -1 } # Deny a bunch of stuff
 nursery = { level = "deny", priority = -1 }  # Deny another bunch of stuff
 unwrap_used = "deny"                         # Deny `.unwrap()`
-empty_enums = "allow"                        # Props derive (dioxus-core-macro) emits empty marker enums
+empty_enums = "allow"                        # Props derive (dioxus-core-macro 0.6 and 0.7) emits empty marker enums
 
 [profile.release]
 opt-level = "z"   # Optimized for size, use 3 for speed
 lto = true        # Enable Link Time Optimization
 codegen-units = 1 # Reduced to increase optimizations
 panic = "abort"   # Abort on panic
-strip = "symbols" # Strip symbols from binary
 
 [profile.wasm-dev]
 inherits = "dev"
 opt-level = 1
-
-[profile.server-dev]
-inherits = "dev"
-
-[profile.android-dev]
-inherits = "dev"

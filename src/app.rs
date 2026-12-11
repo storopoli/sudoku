@@ -26,6 +26,8 @@ pub type SudokuState = [u8; 81];
 /// # Panics
 ///
 /// The app will panic if fails to get initial Sudoku puzzle shared state.
+// `asset!` expands to a volatile read of a `&[u8]` (dioxus 0.7 / manganis)
+#[allow(clippy::volatile_composites)]
 #[component]
 pub fn App() -> Element {
     // set initial puzzle
@@ -37,7 +39,7 @@ pub fn App() -> Element {
     use_context_provider(|| Signal::new(SudokuPuzzleMoves(vec![initial_sudoku])));
 
     rsx!(
-        Stylesheet { href: asset!("./assets/style.css") }
+        Stylesheet { href: asset!("/assets/style.css") }
         h1 {
             class: "input",
             "Sudoku"
