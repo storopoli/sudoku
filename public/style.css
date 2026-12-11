@@ -28,6 +28,9 @@
   --success-text: #1c5a2b;
   --on-accent: #ffffff; /* text on accent-coloured buttons */
   --backdrop: rgb(15 23 42 / 55%); /* behind the new game question */
+  --wrong-text: #9b1c1c; /* a wrong player digit, and the mistakes made */
+  --danger: #fbe3e4; /* the game over message */
+  --danger-text: #8a1c1c;
 
   --gutter: 12px; /* space between the page edge and the board */
   --gap: 8px; /* space between buttons */
@@ -450,4 +453,51 @@ button.play-again,
   position: relative;
   z-index: 1;
   outline: 3px solid var(--cell-focus);
+}
+
+/* Mistakes. A wrong digit is marked for as long as it is on the board,
+   in the conflict colour with a dark red digit, whether or not it clashes
+   with another cell. */
+.board > div.wrong {
+  background: var(--conflict);
+  color: var(--wrong-text);
+}
+
+.status.over {
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+/* The status row above the board: the mistakes made. */
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.hud .mistakes.made {
+  color: var(--wrong-text);
+  font-weight: 600;
+}
+
+@media (orientation: landscape) and (min-width: 560px) {
+  .app {
+    grid-template-rows: auto auto auto auto auto 1fr;
+    grid-template-areas:
+      "board title"
+      "board hud"
+      "board status"
+      "board pad"
+      "board actions"
+      "board footer";
+  }
+
+  .hud {
+    grid-area: hud;
+  }
 }

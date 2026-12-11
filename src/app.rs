@@ -11,13 +11,14 @@ use dioxus::prelude::*;
 
 use crate::components::board::SudokuBoard;
 use crate::components::new_game::{NewGameDialog, use_new_game};
+use crate::components::status_bar::StatusBar;
 use crate::game::Game;
 use crate::storage;
 
 /// This function sets up the main environment for
 /// the Sudoku game in a web browser, provides the game state,
 /// a single [`Signal<Game>`](Game), as context,
-/// and renders the main [`SudokuBoard()`] component.
+/// and renders the status row and the main [`SudokuBoard()`] component.
 ///
 /// The game starts from the one [saved](crate::storage) in the browser, if
 /// there is a valid one, and is saved again after every change.
@@ -43,6 +44,8 @@ pub fn App() -> Element {
             // only the new game question can be reached while it is open
             inert: new_game.is_asking().then_some(true),
             h1 { "Sudoku" }
+
+            StatusBar {}
 
             SudokuBoard {}
 

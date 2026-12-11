@@ -2,7 +2,7 @@
 //!
 //! Starting a new game throws the current one away, so the "New" button asks
 //! first when there is work to lose: a game with at least one move that is
-//! not solved yet (see [`Game::is_in_progress`]). Otherwise it starts the new
+//! not finished yet (see [`Game::is_in_progress`]). Otherwise it starts the new
 //! game at once.
 //!
 //! The question is shown inside the page by [`NewGameDialog`], not with

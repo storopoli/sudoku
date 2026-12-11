@@ -44,6 +44,7 @@ use crate::game::Game;
 /// - `conflicting: bool`: If the cell's digit also appears in a related cell.
 /// - `focusable: bool`: If the cell is the board's Tab stop: the selected
 ///   cell, or the top-left cell when nothing is selected.
+/// - `wrong: bool`: If the cell holds a player entry that is not its answer.
 #[allow(clippy::module_name_repetitions)]
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Props, Clone, PartialEq, Eq)]
@@ -55,6 +56,7 @@ pub struct CellProps {
     related: bool,
     conflicting: bool,
     focusable: bool,
+    wrong: bool,
 }
 
 /// The accessible name of the cell at `index` holding `value` (`0` when
@@ -106,6 +108,7 @@ pub fn Cell(props: CellProps) -> Element {
         (props.selected, "selected"),
         (props.related, "related"),
         (props.conflicting, "conflict"),
+        (props.wrong, "wrong"),
     ] {
         if on {
             if !class.is_empty() {

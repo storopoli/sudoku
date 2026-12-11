@@ -18,13 +18,13 @@ use dioxus::prelude::*;
 
 use crate::components::cell::Cell;
 use crate::components::new_game::{NewButton, NewGame};
-use crate::game::{Game, are_peers};
+use crate::game::{Game, MAX_MISTAKES, are_peers};
 
 /// Component Props for [`NumberButton`]
 ///
 /// - `number: u8`: the digit rendered in the button, which the button writes
 ///   to the selected cell.
-/// - `disabled: bool`: whether the button is off, as on a solved game.
+/// - `disabled: bool`: whether the button is off, as on a finished game.
 #[derive(Props, Copy, Clone, PartialEq, Eq)]
 struct NumberButtonProps {
     number: u8,
@@ -57,7 +57,7 @@ fn NumberButton(props: NumberButtonProps) -> Element {
 /// - `kind: &'static str`: the CSS class that picks the button's icon.
 /// - `label: &'static str`: the text under the icon, which is also the
 ///   button's accessible name.
-/// - `disabled: bool`: whether the button is off, as on a solved game.
+/// - `disabled: bool`: whether the button is off, as on a finished game.
 /// - `onclick: EventHandler<MouseEvent>`: what the button does.
 #[derive(Props, Clone, PartialEq)]
 struct IconButtonProps {
@@ -82,25 +82,33 @@ fn IconButton(props: IconButtonProps) -> Element {
     })
 }
 
-/// Component to render the solved message.
+/// Component to render the solved or game over message.
 ///
 /// The live region is always in the page, so that screen readers announce
-/// the message when it appears; it is empty until the puzzle is solved.
-/// The message offers a new game, which starts at once: a solved game has
-/// nothing left to lose.
+/// the message when it appears; it is empty until the game is finished.
+/// The message offers a new game, which starts at once: a finished game
+/// has nothing left to lose.
 #[component]
-fn SolvedMessage(solved: bool) -> Element {
+fn SolvedMessage(solved: bool, over: bool) -> Element {
     let game = use_context::<Signal<Game>>();
     let new_game = use_context::<NewGame>();
 
     rsx!(div {
-        class: "status",
+        class: if over { "status over" } else { "status" },
         role: "status",
         if solved {
             p {
                 strong { "Solved!" }
                 " Well done."
             }
+        }
+        if over {
+            p {
+                strong { "Game over." }
+                " You made {MAX_MISTAKES} mistakes."
+            }
+        }
+        if solved || over {
             button {
                 class: "play-again",
                 onclick: move |_| new_game.request(game),
@@ -126,8 +134,9 @@ fn SolvedMessage(solved: bool) -> Element {
 /// - New drops the current game for a fresh puzzle, after asking if there
 ///   is work to lose. See [`NewGame`].
 ///
-/// Once the puzzle is solved, every button but New is off: a solved game is
-/// final.
+/// Each wrong digit is a mistake, and stays marked while it is on the
+/// board. Once the puzzle is solved, or the last mistake is made, every
+/// button but New is off: a finished game is final.
 ///
 /// The board is a single Tab stop and a `listbox` of 81 cells; see the
 /// [`cell`](crate::components::cell) module. Every button also has a key,
@@ -143,13 +152,14 @@ pub fn SudokuBoard() -> Element {
     let state = game.read();
     let board = state.board();
     let conflicts = state.conflicts();
+    let wrong = state.wrong();
     let selected = state.selected();
     let solved = state.is_solved();
+    let over = state.is_over();
+    let finished = solved || over;
 
-    let cells = (0..81u8)
-        .zip(board)
-        .zip(conflicts)
-        .map(|((index, value), conflicting)| {
+    let cells = (0..81u8).zip(board).zip(conflicts).zip(wrong).map(
+        |(((index, value), conflicting), wrong)| {
             rsx!(Cell {
                 key: "{index}",
                 index,
@@ -160,32 +170,34 @@ pub fn SudokuBoard() -> Element {
                 conflicting,
                 // the board's single Tab stop
                 focusable: index == selected.unwrap_or(0),
+                wrong,
             })
-        });
+        },
+    );
 
     rsx!(
         div {
             id: "container",
-            class: if solved { "board solved" } else { "board" },
+            class: if solved { "board solved" } else if over { "board over" } else { "board" },
             role: "listbox",
             aria_label: "Sudoku board",
             {cells}
         }
 
-        SolvedMessage { solved }
+        SolvedMessage { solved, over }
 
         div {
             class: "pad",
             for number in 1..=9 {
                 NumberButton {
                     number,
-                    disabled: solved,
+                    disabled: finished,
                 }
             }
             IconButton {
                 kind: "delete",
                 label: "Erase",
-                disabled: solved,
+                disabled: finished,
                 onclick: move |_| {
                     game.write().erase();
                 },
@@ -197,7 +209,7 @@ pub fn SudokuBoard() -> Element {
             IconButton {
                 kind: "hint",
                 label: "Hint",
-                disabled: solved,
+                disabled: finished,
                 onclick: move |_| {
                     game.write().hint(&mut rand::thread_rng());
                 },
@@ -205,7 +217,7 @@ pub fn SudokuBoard() -> Element {
             IconButton {
                 kind: "undo",
                 label: "Undo",
-                disabled: solved,
+                disabled: finished,
                 onclick: move |_| {
                     game.write().undo();
                 },
