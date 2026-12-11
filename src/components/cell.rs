@@ -10,6 +10,20 @@
 //! Each cell component is responsible for rendering its content
 //! and handling user input,
 //! while conforming to the overall style and rules of the Sudoku game.
+//!
+//! # Accessibility
+//!
+//! The board is a `listbox` and each cell one of its 81 `option`s, with
+//! `aria-selected` on the selected cell. The cells are flat siblings with no
+//! row elements, so the `grid` pattern (which needs `row` parents) does not
+//! fit; a single-select listbox is valid on a flat list, and screen readers
+//! switch to focus mode in it, so the arrow keys reach the page.
+//! Each cell's name, from [`label`], says where it is and what it holds.
+//!
+//! The board is a single Tab stop (a roving `tabindex`): only the selected
+//! cell, or the top-left cell when nothing is selected, is in the Tab order.
+//! The keys themselves (arrows, digits, ...) are handled by
+//! `public/keys.js`, which acts through the cells and buttons.
 
 use dioxus::prelude::*;
 
@@ -28,6 +42,8 @@ use crate::game::Game;
 /// - `related: bool`: If the cell shares a row, column, or sub-grid with the
 ///   selected cell.
 /// - `conflicting: bool`: If the cell's digit also appears in a related cell.
+/// - `focusable: bool`: If the cell is the board's Tab stop: the selected
+///   cell, or the top-left cell when nothing is selected.
 #[allow(clippy::module_name_repetitions)]
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Props, Clone, PartialEq, Eq)]
@@ -38,11 +54,35 @@ pub struct CellProps {
     selected: bool,
     related: bool,
     conflicting: bool,
+    focusable: bool,
+}
+
+/// The accessible name of the cell at `index` holding `value` (`0` when
+/// empty): its row and column, counted from 1, its digit or "empty", and
+/// whether it is a given and whether it is in conflict.
+///
+/// For example `"Row 1, column 3: 5, given"` or `"Row 9, column 9: empty"`.
+#[must_use]
+pub fn label(index: u8, value: u8, given: bool, conflicting: bool) -> String {
+    let (row, column) = (index / 9 + 1, index % 9 + 1);
+    let mut label = if value == 0 {
+        format!("Row {row}, column {column}: empty")
+    } else {
+        format!("Row {row}, column {column}: {value}")
+    };
+    if given {
+        label.push_str(", given");
+    }
+    if conflicting {
+        label.push_str(", conflict");
+    }
+    label
 }
 
 /// Represents a cell in a Sudoku puzzle.
 ///
-/// Clicking the cell selects it in the shared [`Game`].
+/// Clicking the cell (or Enter or Space while it has focus) selects it in
+/// the shared [`Game`].
 /// Its highlighting states (selected, related, conflicting) are CSS classes,
 /// so they compose: a selected cell in conflict shows both.
 ///
@@ -89,7 +129,36 @@ pub fn Cell(props: CellProps) -> Element {
             },
             class: "{class}",
             id: "{index}",
+            role: "option",
+            aria_selected: if props.selected { "true" } else { "false" },
+            aria_label: label(index, props.value, props.given, props.conflicting),
+            tabindex: if props.focusable { "0" } else { "-1" },
             "{value}"
         }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+
+    #[test]
+    fn label_names_the_position_counted_from_one() {
+        assert_eq!(label(0, 0, false, false), "Row 1, column 1: empty");
+        assert_eq!(label(8, 0, false, false), "Row 1, column 9: empty");
+        assert_eq!(label(9, 0, false, false), "Row 2, column 1: empty");
+        assert_eq!(label(40, 0, false, false), "Row 5, column 5: empty");
+        assert_eq!(label(80, 0, false, false), "Row 9, column 9: empty");
+    }
+
+    #[test]
+    fn label_says_what_the_cell_holds() {
+        assert_eq!(label(2, 5, true, false), "Row 1, column 3: 5, given");
+        assert_eq!(label(12, 7, false, false), "Row 2, column 4: 7");
+        assert_eq!(label(12, 7, false, true), "Row 2, column 4: 7, conflict");
+        assert_eq!(
+            label(2, 5, true, true),
+            "Row 1, column 3: 5, given, conflict"
+        );
+    }
 }
