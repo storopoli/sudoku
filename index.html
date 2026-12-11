@@ -23,18 +23,12 @@
                 });
                 navigator.serviceWorker.register("/sw.js", { scope: "/" });
             }
-            // Esc answers "Keep playing" to the new game question (see
-            // src/components/new_game.rs for why this is not in Rust).
-            addEventListener("keydown", (event) => {
-                if (event.key === "Escape") {
-                    document.querySelector(".dialog .keep")?.click();
-                }
-            });
         </script>
-        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-dxh2abac38b35e960.js" crossorigin>
+        <script src="/keys.js" defer></script>
+        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-dxh2d9033f48d31a731.js" crossorigin>
     </head>
     <body>
         <div id="main"></div>
-    <script type="module" async src="/./assets/sudoku-dioxus-dxh2abac38b35e960.js"></script>
+    <script type="module" async src="/./assets/sudoku-dioxus-dxh2d9033f48d31a731.js"></script>
             </body>
 </html>
