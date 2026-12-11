@@ -10,7 +10,7 @@
 //! - Solve Sudoku puzzles programmatically.
 //! - Render Sudoku puzzles as interactive boards in a web interface using Dioxus.
 //! - Hints, undo and highlighting of related, conflicting and wrong cells.
-//! - Up to three mistakes.
+//! - Up to three mistakes, and a timer.
 //! - The game in progress is saved in the browser and restored on the next
 //!   visit.
 //!
@@ -58,6 +58,7 @@ use dioxus::logger::tracing::Level;
 use dioxus::logger::tracing::info;
 
 pub mod app;
+pub mod clock;
 pub mod components;
 pub mod game;
 pub mod storage;

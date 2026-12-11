@@ -12,16 +12,19 @@ use dioxus::prelude::*;
 use crate::components::board::SudokuBoard;
 use crate::components::new_game::{NewGameDialog, use_new_game};
 use crate::components::status_bar::StatusBar;
+use crate::components::timer::use_timer;
 use crate::game::Game;
 use crate::storage;
 
 /// This function sets up the main environment for
 /// the Sudoku game in a web browser, provides the game state,
-/// a single [`Signal<Game>`](Game), as context,
+/// a single [`Signal<Game>`](Game), as context, along with its
+/// [`Timer`](crate::components::timer::Timer),
 /// and renders the status row and the main [`SudokuBoard()`] component.
 ///
 /// The game starts from the one [saved](crate::storage) in the browser, if
-/// there is a valid one, and is saved again after every change.
+/// there is a valid one, and is saved again, with its time, after every
+/// change.
 ///
 /// It is designed to be used as the root of the web application,
 /// orchestrating the entire Sudoku game and its user interface.
@@ -32,11 +35,15 @@ use crate::storage;
 pub fn App() -> Element {
     // the whole game state, shared with every component,
     // resumed from the last visit when possible
-    let game: Signal<Game> =
-        use_context_provider(|| Signal::new(storage::load().unwrap_or_default()));
-    // runs again whenever the game changes
-    use_effect(move || storage::save(&game.read()));
-    let new_game = use_new_game();
+    let (game, elapsed) = use_hook(|| {
+        let (game, elapsed) = storage::load().unwrap_or_else(|| (Game::new(), 0));
+        (Signal::new(game), elapsed)
+    });
+    use_context_provider(|| game);
+    let timer = use_timer(game, elapsed);
+    // runs again whenever the game changes, but not on a tick
+    use_effect(move || storage::save(&game.read(), timer.seconds()));
+    let new_game = use_new_game(timer);
 
     rsx!(
         main {

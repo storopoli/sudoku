@@ -2,8 +2,8 @@
 //!
 //! Starting a new game throws the current one away, so the "New" button asks
 //! first when there is work to lose: a game with at least one move that is
-//! not finished yet (see [`Game::is_in_progress`]). Otherwise it starts the new
-//! game at once.
+//! not finished yet (see [`Game::is_in_progress`]). Otherwise it starts the
+//! new game at once. Either way the new game's timer starts from zero.
 //!
 //! The question is shown inside the page by [`NewGameDialog`], not with
 //! `window.confirm`. While it is open, the rest of the page is inert (see
@@ -23,6 +23,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
+use crate::components::timer::Timer;
 use crate::game::Game;
 
 /// Where the new game question stands.
@@ -43,16 +44,24 @@ pub struct NewGame {
     question: Signal<Question>,
     /// The "New" button, which gets focus back when the question closes.
     button: Signal<Option<Rc<MountedData>>>,
+    /// The clock, which a new game sets back to zero.
+    timer: Timer,
 }
 
 impl NewGame {
     /// Starts a new game, after asking if the current one is in progress.
-    pub fn request(mut self, mut game: Signal<Game>) {
+    pub fn request(mut self, game: Signal<Game>) {
         if game.read().is_in_progress() {
             self.question.set(Question::Open);
         } else {
-            game.write().new_game();
+            self.start(game);
         }
+    }
+
+    /// Starts a new game, with its timer at zero.
+    fn start(self, mut game: Signal<Game>) {
+        game.write().new_game();
+        self.timer.restart();
     }
 
     /// Whether the question is showing. The rest of the page should then be
@@ -68,15 +77,17 @@ impl NewGame {
     }
 }
 
-/// Provides the [`NewGame`] question to every component below, and gives
-/// focus back to the "New" button after each answer.
+/// Provides the [`NewGame`] question to every component below, with the
+/// `timer` to restart, and gives focus back to the "New" button after each
+/// answer.
 ///
 /// Call it once, in the root component.
 #[must_use]
-pub fn use_new_game() -> NewGame {
+pub fn use_new_game(timer: Timer) -> NewGame {
     let new_game = use_context_provider(|| NewGame {
         question: Signal::new(Question::Closed),
         button: Signal::new(None),
+        timer,
     });
     let mut question = new_game.question;
     // Effects run after the DOM is updated, so the page is no longer inert
@@ -98,7 +109,7 @@ pub fn use_new_game() -> NewGame {
 /// Component to render the "New" button.
 ///
 /// See the [module](self) documentation for what it does. Unlike the other
-/// buttons it stays on once the puzzle is solved.
+/// buttons it stays on once the game is finished.
 #[component]
 pub fn NewButton() -> Element {
     let game = use_context::<Signal<Game>>();
@@ -119,7 +130,7 @@ pub fn NewButton() -> Element {
 /// See the [module](self) documentation.
 #[component]
 pub fn NewGameDialog() -> Element {
-    let mut game = use_context::<Signal<Game>>();
+    let game = use_context::<Signal<Game>>();
     let new_game = use_context::<NewGame>();
 
     if !new_game.is_asking() {
@@ -155,7 +166,7 @@ pub fn NewGameDialog() -> Element {
                 button {
                     class: "confirm",
                     onclick: move |_| {
-                        game.write().new_game();
+                        new_game.start(game);
                         new_game.dismiss();
                     },
                     "New game"

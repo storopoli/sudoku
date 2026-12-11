@@ -385,25 +385,31 @@ impl Game {
         Some(game)
     }
 
-    /// Writes the game as one line of text that [`decode`](Self::decode)
-    /// reads back.
+    /// Writes the game, and `elapsed`, the seconds played on it, as one line
+    /// of text that [`decode`](Self::decode) reads back.
     ///
-    /// Only what cannot be derived is stored, as five fields separated by
+    /// Only what cannot be derived is stored, as six fields separated by
     /// `;`:
     ///
     /// 1. the format version, [`SAVE_VERSION`];
     /// 2. the number of mistakes, in decimal;
-    /// 3. the puzzle, 81 digits row by row, `0` for an empty cell;
-    /// 4. the selected cell in decimal, or nothing;
-    /// 5. the moves, oldest first, separated by `,`, each written
+    /// 3. `elapsed`, in decimal;
+    /// 4. the puzzle, 81 digits row by row, `0` for an empty cell;
+    /// 5. the selected cell in decimal, or nothing;
+    /// 6. the moves, oldest first, separated by `,`, each written
     ///    `cell.value` in decimal.
     ///
-    /// For example `2;1;5300700…079;2;2.4,3.6` is a game with one mistake
-    /// and two moves (4 in cell 2, then 6 in cell 3), and cell 2 selected.
+    /// For example `2;1;95;5300700…079;2;2.4,3.6` is a game played for 95
+    /// seconds, with one mistake and two moves (4 in cell 2, then 6 in cell
+    /// 3), and cell 2 selected.
     #[must_use]
-    pub fn encode(&self) -> String {
-        let mut text = String::with_capacity(95 + 5 * self.history.len());
-        for field in [SAVE_VERSION, &self.mistakes.to_string()] {
+    pub fn encode(&self, elapsed: u32) -> String {
+        let mut text = String::with_capacity(110 + 5 * self.history.len());
+        for field in [
+            SAVE_VERSION,
+            &self.mistakes.to_string(),
+            &elapsed.to_string(),
+        ] {
             text.push_str(field);
             text.push(';');
         }
@@ -424,20 +430,23 @@ impl Game {
         text
     }
 
-    /// Reads a game written by [`encode`](Self::encode).
+    /// Reads a game written by [`encode`](Self::encode), with the seconds
+    /// played on it.
     ///
-    /// Games saved before mistakes existed (format version `1`: the
-    /// version, puzzle, selection and moves fields only) are read too, with
-    /// no mistakes.
+    /// Games saved before mistakes and the timer existed (format version
+    /// `1`: the version, puzzle, selection and moves fields only) are read
+    /// too, with no mistakes and no time played.
     ///
     /// Returns `None` for anything else: another format version, malformed
     /// text, or a game that [`restore`](Self::restore) refuses.
     #[must_use]
-    pub fn decode(text: &str) -> Option<Self> {
+    pub fn decode(text: &str) -> Option<(Self, u32)> {
         let fields: Vec<&str> = text.split(';').collect();
-        let (mistakes, rest) = match fields.as_slice() {
-            [SAVE_VERSION, mistakes, rest @ ..] => (decimal(mistakes)?, rest),
-            ["1", rest @ ..] => (0, rest),
+        let (mistakes, elapsed, rest) = match fields.as_slice() {
+            [SAVE_VERSION, mistakes, elapsed, rest @ ..] => {
+                (decimal(mistakes)?, seconds(elapsed)?, rest)
+            }
+            ["1", rest @ ..] => (0, 0, rest),
             _ => return None,
         };
         let &[puzzle, selected, moves] = rest else {
@@ -466,14 +475,24 @@ impl Game {
                 })
                 .collect::<Option<Vec<Move>>>()?
         };
-        Self::restore(puzzle, &moves, mistakes, selected)
+        let game = Self::restore(puzzle, &moves, mistakes, selected)?;
+        Some((game, elapsed))
     }
 }
 
 /// Version of the text format written by [`Game::encode`]. Saves in
-/// version `1`, from before mistakes, are still read; any other version is
-/// not.
+/// version `1`, from before mistakes and the timer, are still read; any
+/// other version is not.
 pub const SAVE_VERSION: &str = "2";
+
+/// Parses a plain decimal `u32` of at most ten digits and nothing else (no
+/// sign, no spaces), as the saved seconds played.
+fn seconds(text: &str) -> Option<u32> {
+    if text.is_empty() || text.len() > 10 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
 
 /// Parses a plain decimal `u8`: one to three ASCII digits and nothing else
 /// (no sign, no spaces).
@@ -1253,7 +1272,7 @@ mod tests {
                         .iter()
                         .all(|m| !game.is_given(m.cell) && m.value <= 9)
                 );
-                assert_eq!(Game::decode(&game.encode()).as_ref(), Some(&game));
+                assert_eq!(decoded(&game.encode(7)).as_ref(), Some(&game));
             }
         }
     }
@@ -1267,29 +1286,29 @@ mod tests {
 
     /// A saved game on the test puzzle.
     fn saved(selected: &str, moves: &str) -> String {
-        format!("{SAVE_VERSION};0;{};{selected};{moves}", puzzle_text())
+        format!("{SAVE_VERSION};0;0;{};{selected};{moves}", puzzle_text())
     }
 
-    /// The game in `text`.
+    /// The game in `text`, without its time.
     fn decoded(text: &str) -> Option<Game> {
-        Game::decode(text)
+        Game::decode(text).map(|(game, _)| game)
     }
 
     #[test]
     fn encode_writes_the_documented_format() {
         let mut game = game();
-        assert_eq!(game.encode(), saved("", ""));
+        assert_eq!(game.encode(0), saved("", ""));
         game.select(EMPTY);
         game.enter(4);
         game.select(3);
         game.enter(6);
         game.erase();
-        assert_eq!(game.encode(), saved("3", "2.4,3.6,3.0"));
+        assert_eq!(game.encode(0), saved("3", "2.4,3.6,3.0"));
         game.select(EMPTY);
         game.enter(1); // wrong: the answer is 4
         assert_eq!(
-            game.encode(),
-            format!("2;1;{};2;2.4,3.6,3.0,2.1", puzzle_text())
+            game.encode(95),
+            format!("2;1;95;{};2;2.4,3.6,3.0,2.1", puzzle_text())
         );
     }
 
@@ -1297,7 +1316,7 @@ mod tests {
     fn decode_round_trips_a_fresh_game() {
         for _ in 0..5 {
             let game = Game::new();
-            assert_eq!(Game::decode(&game.encode()), Some(game));
+            assert_eq!(Game::decode(&game.encode(0)), Some((game, 0)));
         }
     }
 
@@ -1313,7 +1332,7 @@ mod tests {
         game.erase();
         game.select(GIVEN);
 
-        let mut loaded = decoded(&game.encode()).expect("valid save");
+        let mut loaded = decoded(&game.encode(0)).expect("valid save");
         assert_eq!(loaded, game);
         assert_eq!(loaded.selected(), Some(GIVEN));
         assert_eq!(loaded.board(), game.board());
@@ -1330,7 +1349,7 @@ mod tests {
     #[test]
     fn decode_round_trips_a_solved_game_which_stays_final() {
         let game = solved_game(EMPTY);
-        let mut loaded = decoded(&game.encode()).expect("valid save");
+        let mut loaded = decoded(&game.encode(0)).expect("valid save");
         assert_eq!(loaded, game);
         assert!(loaded.is_solved());
         assert_eq!(loaded.undo(), None);
@@ -1347,34 +1366,41 @@ mod tests {
             "1".to_owned(),
             "2".to_owned(),
             format!("0;{puzzle};;"),
-            format!("3;0;{puzzle};;"),
-            format!("10;0;{puzzle};;"),
-            format!(" 2;0;{puzzle};;"),
-            format!("v2;0;{puzzle};;"),
-            format!("2;{puzzle};;"),             // version 2 without mistakes
-            format!("1;0;{puzzle};;"),           // version 1 with them
-            format!("2;0;{puzzle};"),            // missing field
-            format!("2;0;{puzzle};;;"),          // extra field
-            format!("2;0;{puzzle};;2.4;"),       // extra field
-            format!("2;0;{puzzle};;\n"),         // trailing newline
-            format!("2;0;{};;", &puzzle[..80]),  // short puzzle
-            format!("2;0;{puzzle}0;;"),          // long puzzle
-            format!("2;0;{}x;;", &puzzle[..80]), // non-digit
-            format!("2;0;{}-1;;", &puzzle[..79]), // sign
-            format!("2;0;{};;", "é".repeat(41)), // not ASCII
-            format!("2;;{puzzle};;"),            // no mistakes
-            format!("2;-1;{puzzle};;"),          // sign
-            format!("2;4;{puzzle};;"),           // above the limit
-            format!("2;256;{puzzle};;"),         // overflows
-            format!("1;{puzzle};;;"),            // version 1, extra field
-            format!("1;{puzzle};"),              // version 1, missing field
+            format!("3;0;0;{puzzle};;"),
+            format!("10;0;0;{puzzle};;"),
+            format!(" 2;0;0;{puzzle};;"),
+            format!("v2;0;0;{puzzle};;"),
+            format!("2;{puzzle};;"),         // version 2 without its fields
+            format!("1;0;0;{puzzle};;"),     // version 1 with them
+            format!("2;0;0;{puzzle};"),      // missing field
+            format!("2;0;{puzzle};;"),       // missing field
+            format!("2;0;0;{puzzle};;;"),    // extra field
+            format!("2;0;0;{puzzle};;2.4;"), // extra field
+            format!("2;0;0;{puzzle};;\n"),   // trailing newline
+            format!("2;0;0;{};;", &puzzle[..80]), // short puzzle
+            format!("2;0;0;{puzzle}0;;"),    // long puzzle
+            format!("2;0;0;{}x;;", &puzzle[..80]), // non-digit
+            format!("2;0;0;{}-1;;", &puzzle[..79]), // sign
+            format!("2;0;0;{};;", "é".repeat(41)), // not ASCII
+            format!("2;;0;{puzzle};;"),      // no mistakes
+            format!("2;-1;0;{puzzle};;"),    // sign
+            format!("2;4;0;{puzzle};;"),     // above the limit
+            format!("2;256;0;{puzzle};;"),   // overflows
+            format!("2;0;;{puzzle};;"),      // no time
+            format!("2;0;-1;{puzzle};;"),    // sign
+            format!("2;0;+1;{puzzle};;"),    // sign
+            format!("2;0;1.5;{puzzle};;"),   // not whole seconds
+            format!("2;0;4294967296;{puzzle};;"), // overflows u32
+            format!("2;0;00000000001;{puzzle};;"), // more than ten digits
+            format!("1;{puzzle};;;"),        // version 1, extra field
+            format!("1;{puzzle};"),          // version 1, missing field
         ] {
             assert_eq!(Game::decode(&bad), None, "{bad:?}");
         }
         assert!(decoded(&saved("", "")).is_some(), "control");
         assert_eq!(
-            Game::decode(&format!("2;2;{puzzle};;")).map(|g| g.mistakes()),
-            Some(2)
+            Game::decode(&format!("2;2;4294967295;{puzzle};;")).map(|(g, t)| (g.mistakes(), t)),
+            Some((2, u32::MAX))
         );
     }
 
@@ -1382,12 +1408,12 @@ mod tests {
     fn decode_rejects_puzzles_without_a_unique_solution() {
         let empty = "0".repeat(CELLS);
         assert_eq!(Game::decode(&format!("1;{empty};;")), None);
-        assert_eq!(Game::decode(&format!("2;0;{empty};;")), None);
+        assert_eq!(Game::decode(&format!("2;0;0;{empty};;")), None);
         let mut clash = PUZZLE;
         clash[EMPTY as usize] = 5; // row 0 already has a 5
         let clash: String = clash.iter().map(|&v| char::from(b'0' + v)).collect();
         assert_eq!(Game::decode(&format!("1;{clash};;")), None);
-        assert_eq!(Game::decode(&format!("2;0;{clash};;")), None);
+        assert_eq!(Game::decode(&format!("2;0;0;{clash};;")), None);
     }
 
     #[test]
@@ -1438,18 +1464,18 @@ mod tests {
     }
 
     #[test]
-    fn decode_round_trips_mistakes() {
+    fn decode_round_trips_mistakes_and_time() {
         let game = with_mistakes(2);
-        let text = game.encode();
-        assert!(text.starts_with("2;2;"), "{text}");
-        assert_eq!(Game::decode(&text), Some(game));
+        let text = game.encode(3725);
+        assert!(text.starts_with("2;2;3725;"), "{text}");
+        assert_eq!(Game::decode(&text), Some((game, 3725)));
     }
 
     #[test]
     fn decode_round_trips_a_lost_game_which_stays_final() {
         let game = with_mistakes(usize::from(MAX_MISTAKES));
-        let mut loaded = Game::decode(&game.encode()).expect("valid save");
-        assert_eq!(loaded, game);
+        let (mut loaded, elapsed) = Game::decode(&game.encode(61)).expect("valid save");
+        assert_eq!((&loaded, elapsed), (&game, 61));
         assert!(loaded.is_over());
         assert_eq!(loaded.undo(), None);
         loaded.select(EMPTY);
@@ -1461,7 +1487,7 @@ mod tests {
     #[test]
     fn decode_checks_mistakes_against_the_moves() {
         let save = |mistakes: u8, moves: &str| {
-            decoded(&format!("2;{mistakes};{};2;{moves}", puzzle_text()))
+            decoded(&format!("2;{mistakes};0;{};2;{moves}", puzzle_text()))
         };
         // Up to the limit, earlier mistakes may have been undone.
         assert!(save(1, "").is_some());
@@ -1477,12 +1503,13 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_save_loads_with_no_mistakes() {
+    fn a_version_1_save_loads_with_no_mistakes_and_no_time() {
         let puzzle = puzzle_text();
         // Exactly what the previous version wrote: two wrong digits on the
         // board, which do not count as mistakes, and cell 3 selected.
         let text = format!("1;{puzzle};3;2.1,3.1,3.6");
-        let game = Game::decode(&text).expect("version 1 still loads");
+        let (game, elapsed) = Game::decode(&text).expect("version 1 still loads");
+        assert_eq!(elapsed, 0);
         assert_eq!(game.mistakes(), 0);
         assert_eq!(game.selected(), Some(3));
         assert_eq!(game.board()[EMPTY as usize], 1);
@@ -1490,9 +1517,9 @@ mod tests {
         assert!(game.is_wrong(EMPTY), "still marked wrong");
         assert_eq!(game.history.len(), 3);
         // It is saved again in the current version and loads back the same.
-        let again = game.encode();
-        assert_eq!(again, format!("2;0;{puzzle};3;2.1,3.1,3.6"));
-        assert_eq!(Game::decode(&again), Some(game));
+        let again = game.encode(12);
+        assert_eq!(again, format!("2;0;12;{puzzle};3;2.1,3.1,3.6"));
+        assert_eq!(Game::decode(&again), Some((game, 12)));
         // The old checks still apply to it.
         assert_eq!(Game::decode(&format!("1;{puzzle};;2.1")), None);
         assert_eq!(Game::decode(&format!("1;{puzzle};2;0.5")), None);
@@ -1502,7 +1529,7 @@ mod tests {
     #[test]
     fn decode_rejects_moves_after_the_board_is_solved() {
         let game = solved_game(EMPTY);
-        let text = game.encode();
+        let text = game.encode(0);
         for extra in [",2.1", ",2.0", ",3.4"] {
             assert_eq!(Game::decode(&format!("{text}{extra}")), None, "{extra:?}");
         }

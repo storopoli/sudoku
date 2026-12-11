@@ -468,7 +468,8 @@ button.play-again,
   color: var(--danger-text);
 }
 
-/* The status row above the board: the mistakes made. */
+/* The status row above the board: mistakes and time, spread over one
+   line. Digits keep one width so the time does not jiggle. */
 .hud {
   display: flex;
   flex-wrap: wrap;

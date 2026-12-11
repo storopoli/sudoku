@@ -1,13 +1,17 @@
 //! # Status Bar Module
 //!
 //! The row at the top of the game: the mistakes made out of the
-//! [`MAX_MISTAKES`] allowed.
+//! [`MAX_MISTAKES`] allowed, and the time played.
 
 use dioxus::prelude::*;
 
+use crate::components::timer::TimerDisplay;
 use crate::game::{Game, MAX_MISTAKES};
 
 /// Component to render the status row of the [`Game`] in context.
+///
+/// It re-renders when the game changes; the time inside it is its own
+/// component, [`TimerDisplay`], so that a tick re-renders only that.
 #[allow(clippy::module_name_repetitions)]
 #[component]
 pub fn StatusBar() -> Element {
@@ -20,5 +24,6 @@ pub fn StatusBar() -> Element {
             class: if mistakes > 0 { "mistakes made" } else { "mistakes" },
             "Mistakes: {mistakes}/{MAX_MISTAKES}"
         }
+        TimerDisplay {}
     })
 }

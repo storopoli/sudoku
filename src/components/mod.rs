@@ -12,3 +12,4 @@ pub mod board;
 pub mod cell;
 pub mod new_game;
 pub mod status_bar;
+pub mod timer;
