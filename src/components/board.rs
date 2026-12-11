@@ -287,7 +287,7 @@ pub fn HintButton() -> Element {
             });
 
             // If the sudoku is not complete, then update the states
-            if sudoku.read().0.iter().any(|&val| val == 0) {
+            if sudoku.read().0.contains(&0) {
                 #[cfg(debug_assertions)]
                 log::info!("sudoku is not complete, updating states");
 
