@@ -14,14 +14,13 @@
 use dioxus::prelude::*;
 
 use crate::game::Game;
-use crate::utils::get_class;
 
 /// Component Props for [`Cell`]
 ///
 /// - `index: u8`: The unique identifier of the cell in the grid,
 ///   ranging from 0 to 80.
-///   The index is used to calculate the cell's position in the grid
-///   and to derive its border classes.
+///   Cells are rendered in index order, so the stylesheet derives each
+///   cell's position, and its border lines, from its place in the board.
 /// - `value: u8`: The current value of the cell, `0` for an empty cell.
 /// - `given: bool`: If the cell is one of the puzzle's clues.
 ///   Givens cannot be changed by the user.
@@ -61,7 +60,7 @@ pub fn Cell(props: CellProps) -> Element {
     let mut game = use_context::<Signal<Game>>();
     let index = props.index;
 
-    let mut class = String::from(get_class(index));
+    let mut class = String::new();
     for (on, name) in [
         (!props.given, "input"),
         (props.selected, "selected"),
@@ -69,7 +68,9 @@ pub fn Cell(props: CellProps) -> Element {
         (props.conflicting, "conflict"),
     ] {
         if on {
-            class.push(' ');
+            if !class.is_empty() {
+                class.push(' ');
+            }
             class.push_str(name);
         }
     }

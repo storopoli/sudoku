@@ -60,7 +60,6 @@ pub mod app;
 pub mod components;
 pub mod game;
 pub mod storage;
-pub mod utils;
 
 use app::App;
 
