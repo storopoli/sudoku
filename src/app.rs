@@ -12,11 +12,15 @@ use document::Stylesheet;
 
 use crate::components::board::SudokuBoard;
 use crate::game::Game;
+use crate::storage;
 
 /// This function sets up the main environment for
 /// the Sudoku game in a web browser, provides the game state,
 /// a single [`Signal<Game>`](Game), as context,
 /// and renders the main [`SudokuBoard()`] component.
+///
+/// The game starts from the one [saved](crate::storage) in the browser, if
+/// there is a valid one, and is saved again after every change.
 ///
 /// It is designed to be used as the root of the web application,
 /// orchestrating the entire Sudoku game and its user interface.
@@ -24,8 +28,12 @@ use crate::game::Game;
 #[allow(clippy::volatile_composites)]
 #[component]
 pub fn App() -> Element {
-    // the whole game state, shared with every component
-    use_context_provider(|| Signal::new(Game::new()));
+    // the whole game state, shared with every component,
+    // resumed from the last visit when possible
+    let game: Signal<Game> =
+        use_context_provider(|| Signal::new(storage::load().unwrap_or_default()));
+    // runs again whenever the game changes
+    use_effect(move || storage::save(&game.read()));
 
     rsx!(
         Stylesheet { href: asset!("/assets/style.css") }

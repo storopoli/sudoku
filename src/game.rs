@@ -11,6 +11,11 @@
 //! No method panics, whatever its input: actions that make no sense in the
 //! current state (entering a digit with nothing selected, changing a given,
 //! undoing a fresh game, ...) do nothing.
+//!
+//! A game can be written to a short line of text with [`Game::encode`] and
+//! read back with [`Game::decode`], so it survives the page being closed.
+//! Decoding replays the stored moves through the same rule as live input,
+//! so stored text can only ever produce a game the player could have reached.
 
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -38,8 +43,10 @@ pub struct Move {
 ///
 /// - `solution` is the unique solution of `puzzle`.
 /// - Every [`Move`] in `history` targets a cell that is empty in `puzzle`
-///   (so the givens never change) and stores a value in `0..=9`.
-/// - `selected` is either `None` or a cell index in `0..81`.
+///   (so the givens never change) and stores a value in `0..=9` that
+///   differs from the cell's value before the move.
+/// - `selected` is either `None` or a cell index in `0..81`, and is never
+///   `None` once a move has been made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
     puzzle: Board,
@@ -188,12 +195,23 @@ impl Game {
         let Some(cell) = self.selected else {
             return false;
         };
-        let current = self.board().get(usize::from(cell)).copied();
-        if self.is_given(cell) || current.is_none_or(|current| current == value) {
+        if !self.allows(&self.board(), cell, value) {
             return false;
         }
         self.history.push(Move { cell, value });
         true
+    }
+
+    /// The rule every recorded move obeys, live or replayed by
+    /// [`restore`](Self::restore): on `board`, `cell` may take `value` if it
+    /// is a cell of the board and not a given, and `value` is in `0..=9` and
+    /// differs from what the cell holds.
+    fn allows(&self, board: &Board, cell: u8, value: u8) -> bool {
+        value <= 9
+            && !self.is_given(cell)
+            && board
+                .get(usize::from(cell))
+                .is_some_and(|&current| current != value)
     }
 
     /// Fills in one cell with its correct value and selects it.
@@ -238,6 +256,127 @@ impl Game {
     pub fn new_game(&mut self) {
         *self = Self::new();
     }
+
+    /// Rebuilds a game from what [`Game`] stores: its puzzle, the moves made
+    /// on it, oldest first, and the selected cell.
+    ///
+    /// The solution is recomputed from `puzzle`, and every move is replayed
+    /// through the same rule as live input, so the result is always a game
+    /// the player could have reached by playing.
+    ///
+    /// Returns `None` if the puzzle is not uniquely solvable, if any move
+    /// would be refused during play (a given, a cell above 80, a value
+    /// above 9, a move that changes nothing), or if `selected` is out of
+    /// range or missing after a move.
+    #[must_use]
+    pub fn restore(puzzle: Board, moves: &[Move], selected: Option<u8>) -> Option<Self> {
+        let mut game = Self::from_puzzle(puzzle)?;
+        let mut board = puzzle;
+        for &mv in moves {
+            if !game.allows(&board, mv.cell, mv.value) {
+                return None;
+            }
+            *board.get_mut(usize::from(mv.cell))? = mv.value;
+            game.history.push(mv);
+        }
+        let in_range = selected.is_none_or(|cell| usize::from(cell) < CELLS);
+        if !in_range || (selected.is_none() && !moves.is_empty()) {
+            return None;
+        }
+        game.selected = selected;
+        Some(game)
+    }
+
+    /// Writes the game as one line of text that [`decode`](Self::decode)
+    /// reads back.
+    ///
+    /// Only what cannot be derived is stored, as four fields separated by
+    /// `;`:
+    ///
+    /// 1. the format version, [`SAVE_VERSION`];
+    /// 2. the puzzle, 81 digits row by row, `0` for an empty cell;
+    /// 3. the selected cell in decimal, or nothing;
+    /// 4. the moves, oldest first, separated by `,`, each written
+    ///    `cell.value` in decimal.
+    ///
+    /// For example `1;5300700…079;2;2.4,3.6` is a game with two moves (4 in
+    /// cell 2, then 6 in cell 3) and cell 2 selected.
+    #[must_use]
+    pub fn encode(&self) -> String {
+        let mut text = String::with_capacity(90 + 5 * self.history.len());
+        text.push_str(SAVE_VERSION);
+        text.push(';');
+        text.extend(self.puzzle.iter().map(|&value| char::from(b'0' + value)));
+        text.push(';');
+        if let Some(cell) = self.selected {
+            text.push_str(&cell.to_string());
+        }
+        text.push(';');
+        for (i, mv) in self.history.iter().enumerate() {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str(&mv.cell.to_string());
+            text.push('.');
+            text.push_str(&mv.value.to_string());
+        }
+        text
+    }
+
+    /// Reads a game written by [`encode`](Self::encode).
+    ///
+    /// Returns `None` for anything else: another format version, malformed
+    /// text, or a game that [`restore`](Self::restore) refuses.
+    #[must_use]
+    pub fn decode(text: &str) -> Option<Self> {
+        let mut fields = text.split(';');
+        let (version, puzzle, selected, moves) = (
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+        );
+        if version != SAVE_VERSION || fields.next().is_some() {
+            return None;
+        }
+        let puzzle = puzzle
+            .bytes()
+            .map(|byte| byte.is_ascii_digit().then(|| byte - b'0'))
+            .collect::<Option<Vec<u8>>>()?;
+        let puzzle = Board::try_from(puzzle).ok()?;
+        let selected = match selected {
+            "" => None,
+            cell => Some(decimal(cell)?),
+        };
+        let moves = if moves.is_empty() {
+            Vec::new()
+        } else {
+            moves
+                .split(',')
+                .map(|mv| {
+                    let (cell, value) = mv.split_once('.')?;
+                    Some(Move {
+                        cell: decimal(cell)?,
+                        value: decimal(value)?,
+                    })
+                })
+                .collect::<Option<Vec<Move>>>()?
+        };
+        Self::restore(puzzle, &moves, selected)
+    }
+}
+
+/// Version of the text format written by [`Game::encode`]. A saved game in
+/// any other version is not read.
+pub const SAVE_VERSION: &str = "1";
+
+/// Parses a plain decimal `u8`: one to three ASCII digits and nothing else
+/// (no sign, no spaces).
+fn decimal(text: &str) -> Option<u8> {
+    if text.is_empty() || text.len() > 3 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// Every cell index, `0..81`.
@@ -492,14 +631,19 @@ mod tests {
             game.enter(SOLUTION[usize::from(cell)]);
         }
         assert!(game.is_solved());
-        game.enter(
-            if SOLUTION[game.selected().expect("selected") as usize] == 1 {
-                2
-            } else {
+
+        // A full board with one wrong entry is not solved.
+        let mut wrong = self::game();
+        for cell in empty_cells(&wrong) {
+            wrong.select(cell);
+            wrong.enter(if cell == EMPTY {
                 1
-            },
-        );
-        assert!(!game.is_solved());
+            } else {
+                SOLUTION[usize::from(cell)]
+            });
+        }
+        assert_eq!(empty_cells(&wrong), Vec::<u8>::new());
+        assert!(!wrong.is_solved());
     }
 
     // ---- hint ----
@@ -527,10 +671,14 @@ mod tests {
         let mut game = game();
         for cell in empty_cells(&game) {
             game.select(cell);
-            game.enter(SOLUTION[usize::from(cell)]);
+            // wrong in EMPTY (answer is 4), so the full board is not solved
+            game.enter(if cell == EMPTY {
+                1
+            } else {
+                SOLUTION[usize::from(cell)]
+            });
         }
-        game.select(EMPTY);
-        game.enter(1); // wrong (answer is 4) and the board stays full
+        assert_eq!(empty_cells(&game), Vec::<u8>::new());
         game.select(GIVEN);
         let moves = game.history.len();
         assert_eq!(game.hint(&mut rng()), Some(EMPTY));
@@ -788,7 +936,174 @@ mod tests {
                         .iter()
                         .all(|m| !game.is_given(m.cell) && m.value <= 9)
                 );
+                assert_eq!(Game::decode(&game.encode()).as_ref(), Some(&game));
             }
         }
+    }
+
+    // ---- save format ----
+
+    /// The test puzzle as stored: 81 digits.
+    fn puzzle_text() -> String {
+        PUZZLE.iter().map(|&v| char::from(b'0' + v)).collect()
+    }
+
+    /// A saved game on the test puzzle.
+    fn saved(selected: &str, moves: &str) -> String {
+        format!("{SAVE_VERSION};{};{selected};{moves}", puzzle_text())
+    }
+
+    #[test]
+    fn encode_writes_the_documented_format() {
+        let mut game = game();
+        assert_eq!(game.encode(), saved("", ""));
+        game.select(EMPTY);
+        game.enter(4);
+        game.select(3);
+        game.enter(6);
+        game.erase();
+        assert_eq!(game.encode(), saved("3", "2.4,3.6,3.0"));
+    }
+
+    #[test]
+    fn decode_round_trips_a_fresh_game() {
+        for _ in 0..5 {
+            let game = Game::new();
+            assert_eq!(Game::decode(&game.encode()), Some(game));
+        }
+    }
+
+    #[test]
+    fn decode_round_trips_moves_and_selection_and_undo_still_works() {
+        let mut game = game();
+        game.select(EMPTY);
+        game.enter(5); // conflicting
+        game.enter(4);
+        game.hint(&mut rng());
+        game.select(3);
+        game.enter(6);
+        game.erase();
+        game.select(GIVEN);
+
+        let mut loaded = Game::decode(&game.encode()).expect("valid save");
+        assert_eq!(loaded, game);
+        assert_eq!(loaded.selected(), Some(GIVEN));
+        assert_eq!(loaded.board(), game.board());
+        assert_eq!(loaded.conflicts(), game.conflicts());
+        // Undo walks back through the restored history exactly as before.
+        while let Some(cell) = game.undo() {
+            assert_eq!(loaded.undo(), Some(cell));
+            assert_eq!(loaded, game);
+        }
+        assert_eq!(loaded.undo(), None);
+        assert_eq!(loaded.board(), PUZZLE);
+    }
+
+    #[test]
+    fn decode_rejects_other_versions_and_malformed_text() {
+        let puzzle = puzzle_text();
+        for bad in [
+            String::new(),
+            "1".to_owned(),
+            format!("0;{puzzle};;"),
+            format!("2;{puzzle};;"),
+            format!("10;{puzzle};;"),
+            format!(" 1;{puzzle};;"),
+            format!("v1;{puzzle};;"),
+            format!("1;{puzzle};"),      // missing field
+            format!("1;{puzzle};;;"),    // extra field
+            format!("1;{puzzle};;2.4;"), // extra field
+            format!(
+                "1;{puzzle};;
+"
+            ), // trailing newline
+            format!("1;{};;", &puzzle[..80]), // short puzzle
+            format!("1;{puzzle}0;;"),    // long puzzle
+            format!("1;{}x;;", &puzzle[..80]), // non-digit
+            format!("1;{}-1;;", &puzzle[..79]), // sign
+            format!("1;{};;", "é".repeat(41)), // not ASCII
+        ] {
+            assert_eq!(Game::decode(&bad), None, "{bad:?}");
+        }
+        assert!(Game::decode(&saved("", "")).is_some(), "control");
+    }
+
+    #[test]
+    fn decode_rejects_puzzles_without_a_unique_solution() {
+        let empty = "0".repeat(CELLS);
+        assert_eq!(Game::decode(&format!("1;{empty};;")), None);
+        let mut clash = PUZZLE;
+        clash[EMPTY as usize] = 5; // row 0 already has a 5
+        let clash: String = clash.iter().map(|&v| char::from(b'0' + v)).collect();
+        assert_eq!(Game::decode(&format!("1;{clash};;")), None);
+    }
+
+    #[test]
+    fn decode_rejects_bad_selection() {
+        for bad in [
+            "81", "99", "255", "256", "1000", "-1", "+1", " 1", "1 ", "x", "2.0",
+        ] {
+            assert_eq!(Game::decode(&saved(bad, "")), None, "{bad:?}");
+        }
+        assert_eq!(
+            Game::decode(&saved("", "2.4")),
+            None,
+            "moves need a selection"
+        );
+        assert_eq!(
+            Game::decode(&saved("80", "")).map(|g| g.selected()),
+            Some(Some(80))
+        );
+        assert_eq!(
+            Game::decode(&saved("0", "")).map(|g| g.selected()),
+            Some(Some(0))
+        );
+    }
+
+    #[test]
+    fn decode_rejects_moves_live_input_would_refuse() {
+        for (moves, why) in [
+            ("0.5", "move on a given"),
+            ("0.0", "erasing a given"),
+            ("2.10", "value above 9"),
+            ("2.255", "value above 9"),
+            ("2.256", "value overflows"),
+            ("81.4", "cell above 80"),
+            ("255.4", "cell above 80"),
+            ("300.4", "cell overflows"),
+            ("2.0", "erasing an empty cell changes nothing"),
+            ("2.4,2.4", "same digit twice changes nothing"),
+            ("2.4,", "empty move"),
+            (",2.4", "empty move"),
+            ("2.4,,3.6", "empty move"),
+            ("2", "missing value"),
+            ("2.", "missing value"),
+            (".4", "missing cell"),
+            ("2.4.1", "extra part"),
+            ("a.4", "not a number"),
+            ("2.+4", "sign"),
+            ("2:4", "wrong separator"),
+        ] {
+            assert_eq!(Game::decode(&saved("2", moves)), None, "{moves:?}: {why}");
+        }
+        assert!(
+            Game::decode(&saved("2", "2.4,2.0,2.9")).is_some(),
+            "control"
+        );
+    }
+
+    #[test]
+    fn restore_checks_the_same_rules_as_decode() {
+        let mv = |cell, value| Move { cell, value };
+        assert!(Game::restore(PUZZLE, &[mv(EMPTY, 4)], Some(EMPTY)).is_some());
+        assert!(Game::restore(PUZZLE, &[mv(GIVEN, 4)], Some(GIVEN)).is_none());
+        assert!(Game::restore(PUZZLE, &[mv(EMPTY, 10)], Some(EMPTY)).is_none());
+        assert!(Game::restore(PUZZLE, &[mv(81, 4)], Some(EMPTY)).is_none());
+        assert!(Game::restore(PUZZLE, &[mv(u8::MAX, 4)], Some(EMPTY)).is_none());
+        assert!(Game::restore(PUZZLE, &[], Some(81)).is_none());
+        assert!(Game::restore(PUZZLE, &[mv(EMPTY, 4)], None).is_none());
+        assert!(Game::restore([0; CELLS], &[], None).is_none());
+        let restored = Game::restore(PUZZLE, &[], None).expect("fresh game");
+        assert_eq!(restored, game());
     }
 }
