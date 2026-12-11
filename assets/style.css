@@ -29,12 +29,22 @@ h1 {
   background-color: #e4ebf2;
 }
 
-.highlight {
+/* Cell states: these classes compose, and win over :hover (same
+   specificity, later in the file), like the inline styles they replace. */
+#container div.related {
   background-color: #c2ddf8;
 }
 
-.selected {
+#container div.selected {
   background-color: #e4ebf2;
+}
+
+#container div.conflict {
+  background-color: #d5656f;
+}
+
+#container div.selected.conflict {
+  box-shadow: inset 0 0 0 3px #3b59a9;
 }
 
 .input {
@@ -173,8 +183,4 @@ a.github:visited {
 
 .rdb {
   border-right: black 0.8px dashed;
-}
-
-.tdb {
-  border-top: black 0.8px dashed;
 }

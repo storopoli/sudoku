@@ -9,7 +9,7 @@
 //! - Generate random Sudoku puzzles.
 //! - Solve Sudoku puzzles programmatically.
 //! - Render Sudoku puzzles as interactive boards in a web interface using Dioxus.
-//! - Support for various difficulty levels and puzzle variants.
+//! - Hints, undo and highlighting of related and conflicting cells.
 //!
 //! ## Usage
 //!
@@ -19,9 +19,11 @@
 //! use dioxus::prelude::*;
 //!
 //! use crate::components::board::SudokuBoard;
+//! use crate::game::Game;
 //!
 //! pub fn App() -> Element {
-//!     rsx!(SudokuBoard { sudoku: None })
+//!     use_context_provider(|| Signal::new(Game::new()));
+//!     rsx!(SudokuBoard {})
 //! }
 //! ```
 //!
@@ -30,7 +32,7 @@
 //! Under the hood Sudoku app uses:
 //!
 //! - [Dioxus](https://dioxuslabs.com/):  fullstack, crossplatform, fast Apps.
-//! - [`sudoku`](https::/docs.rs/sudoku): sudoku solving and generator.
+//! - [`sudoku`](https://docs.rs/sudoku): sudoku solving and generator.
 //!
 //! ## Contributing
 //!
@@ -54,6 +56,7 @@ use dioxus::logger::tracing::info;
 
 pub mod app;
 pub mod components;
+pub mod game;
 pub mod utils;
 
 use app::App;

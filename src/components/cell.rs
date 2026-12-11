@@ -11,110 +11,84 @@
 //! and handling user input,
 //! while conforming to the overall style and rules of the Sudoku game.
 
-use std::borrow::Cow;
-
-use crate::components::board::Clicked;
-use crate::utils::get_related_cells;
 use dioxus::prelude::*;
 
-use super::board::{Conflicting, Mutable, Related};
+use crate::game::Game;
+use crate::utils::get_class;
 
 /// Component Props for [`Cell`]
 ///
 /// - `index: u8`: The unique identifier of the cell in the grid,
 ///   ranging from 0 to 80.
 ///   The index is used to calculate the cell's position in the grid
-///   and to derive its CSS class.
-/// - `value: u8`: The current value of the cell.
-/// - `selected: bool`: If the cell is current clicked by the user.
-///   Cells that are clicked, should be highlighted.
-/// - `highlighted: bool`: If the cell is related to the clicked cells.
-///   Cells are related if the share the same row, column, or sub-grid
-///   in a Sudoku board.
-/// - `class: &str`: The cell's CSS class.
-///   Handled by the [`get_class`](crate::utils::get_class) function.
-/// - `mutable: bool`: If the cell's value can be changed by the user.
-///   Mutable cells are the ones that are blank when the Sudoku board is
-///   generated.
+///   and to derive its border classes.
+/// - `value: u8`: The current value of the cell, `0` for an empty cell.
+/// - `given: bool`: If the cell is one of the puzzle's clues.
+///   Givens cannot be changed by the user.
+/// - `selected: bool`: If the cell is the selected one.
+/// - `related: bool`: If the cell shares a row, column, or sub-grid with the
+///   selected cell.
+/// - `conflicting: bool`: If the cell's digit also appears in a related cell.
 #[allow(clippy::module_name_repetitions)]
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Props, Clone, PartialEq, Eq)]
 pub struct CellProps {
     index: u8,
     value: u8,
+    given: bool,
     selected: bool,
-    highlighted: bool,
-    class: Cow<'static, str>,
-    mutable: bool,
+    related: bool,
+    conflicting: bool,
 }
 
 /// Represents a cell in a Sudoku puzzle.
 ///
-/// This component allows for user interaction to select or enter a value.
+/// Clicking the cell selects it in the shared [`Game`].
+/// Its highlighting states (selected, related, conflicting) are CSS classes,
+/// so they compose: a selected cell in conflict shows both.
 ///
 /// # Props
 ///
-/// - `index: u8`: The unique identifier of the cell in the grid,
-///   ranging from 0 to 80.
-///   The index is used to calculate the cell's position in the grid
-///   and to derive its CSS class.
-/// - `value: u8`: The current value of the cell.
-/// - `selected: bool`: If the cell is current clicked by the user.
-///   Cells that are clicked, should be highlighted.
-/// - `highlighted: bool`: If the cell is related to the clicked cells.
-///   Cells are related if the share the same row, column, or sub-grid
-///   in a Sudoku board.
-/// - `class: &str`: The cell's CSS class.
-///   Handled by the [`get_class`](crate::utils::get_class) function.
-/// - `mutable: bool`: If the cell's value can be changed by the user.
-///   Mutable cells are the ones that are blank when the Sudoku board is
-///   generated.
+/// See [`CellProps`].
 ///
 /// # Errors
 ///
-/// The component can panic if it cannot read the App's shared state on
-/// the clicked cell and it's related cells.
+/// Rendering never fails; the `Result` in [`Element`] is part of the
+/// Dioxus component signature.
 #[allow(clippy::module_name_repetitions)]
 #[allow(clippy::needless_pass_by_value)]
 pub fn Cell(props: CellProps) -> Element {
-    let value = props.value;
-    let is_mutable = props.mutable;
+    let mut game = use_context::<Signal<Game>>();
+    let index = props.index;
 
-    // Unpack all props and share states
-    let id = props.index;
-    let mut clicked = use_context::<Signal<Clicked>>();
-    let mut mutable = use_context::<Signal<Mutable>>();
-    let mut related = use_context::<Signal<Related>>();
-    let conflicting = use_context::<Signal<Conflicting>>();
+    let mut class = String::from(get_class(index));
+    for (on, name) in [
+        (!props.given, "input"),
+        (props.selected, "selected"),
+        (props.related, "related"),
+        (props.conflicting, "conflict"),
+    ] {
+        if on {
+            class.push(' ');
+            class.push_str(name);
+        }
+    }
 
-    // Conditionally display the value or an empty string
-    let free = value != 0;
-    let value = if free {
-        value.to_string()
-    } else {
+    // Empty cells show nothing
+    let value = if props.value == 0 {
         String::new()
-    };
-    // Conditionally have style
-    let style = if clicked.read().0 == id {
-        "background-color: #e4ebf2;".to_string()
-    } else if conflicting.read().0.contains(&id) {
-        "background-color: #d5656f;".to_string()
-    } else if related.read().0.contains(&id) {
-        "background-color: #c2ddf8;".to_string()
     } else {
-        String::new()
+        props.value.to_string()
     };
 
     rsx!(
         div {
             onclick: move |_| {
-                clicked.write().0 = id;
-                mutable.write().0 = is_mutable;
-                related.write().0 = get_related_cells(id);
+                game.write().select(index);
             },
-            class: "{props.class}",
-            id: "{id}",
-            style: "{style}",
-            "{&value}"
+            class: "{class}",
+            id: "{index}",
+            "{value}"
         }
     )
 }
