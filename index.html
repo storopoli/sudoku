@@ -1,32 +1,32 @@
 <!doctype html>
-<html>
+<html lang="en">
     <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Sudoku in the Browser</title>
+        <meta name="description" content="Sudoku in the browser: no ads, no tracking, works offline." />
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="apple-touch-icon" href="/favicon_192x192.png" />
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#ffffff" />
         <script>
             if ("serviceWorker" in navigator) {
-                navigator.serviceWorker.register("/./assets/sw.js");
+                // Earlier deploys registered a worker under /assets/ that never
+                // controlled the page; drop it.
+                navigator.serviceWorker.getRegistrations().then((registrations) => {
+                    for (const registration of registrations) {
+                        if (new URL(registration.scope).pathname !== "/") {
+                            registration.unregister();
+                        }
+                    }
+                });
+                navigator.serviceWorker.register("/sw.js", { scope: "/" });
             }
         </script>
-        <link rel="manifest" href="manifest.json" />
-        <meta content="text/html;charset=utf-8" http-equiv="Content-Type" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta charset="UTF-8" />
-        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-1b0ae4712618311d.js" crossorigin><link rel="preload" as="fetch" type="application/wasm" href="/./assets/sudoku-dioxus_bg-96dd201e5769d873.wasm" crossorigin>
+        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-dxhba23267a3b3961a3.js" crossorigin>
     </head>
     <body>
         <div id="main"></div>
-    <script>
-            // We can't use a module script here because we need to start the script immediately when streaming
-            import("/./assets/sudoku-dioxus-1b0ae4712618311d.js").then(
-                ({ default: init }) => {
-                init("/./assets/sudoku-dioxus_bg-96dd201e5769d873.wasm").then((wasm) => {
-                    if (wasm.__wbindgen_start == undefined) {
-                    wasm.main();
-                    }
-                });
-                }
-            );
-            </script>
-            
+    <script type="module" async src="/./assets/sudoku-dioxus-dxhba23267a3b3961a3.js"></script>
             </body>
 </html>
