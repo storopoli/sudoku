@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <title>Sudoku in the Browser</title>
         <meta name="description" content="Sudoku in the browser: free, no ads, works offline." />
         <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -17,7 +17,7 @@
                 // controlled the page; drop it.
                 navigator.serviceWorker.getRegistrations().then((registrations) => {
                     for (const registration of registrations) {
-                        if (new URL(registration.scope).pathname !== "/") {
+                        if (new URL(registration.scope).pathname === "/assets/") {
                             registration.unregister();
                         }
                     }
@@ -26,10 +26,34 @@
             }
         </script>
         <script src="/keys.js" defer></script>
-        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-dxh89338c95ed79586f.js" crossorigin>
+        <link rel="preload" as="script" href="/./assets/sudoku-dioxus-dxhfb7e05dc2a05cb8.js" crossorigin>
     </head>
     <body>
+        <div id="startup" role="status">
+            <p>Loading Sudoku…</p>
+            <button type="button" hidden>Retry</button>
+            <noscript>Enable JavaScript to play Sudoku.</noscript>
+        </div>
         <div id="main"></div>
-    <script type="module" async src="/./assets/sudoku-dioxus-dxh89338c95ed79586f.js"></script>
+        <script>
+            (() => {
+                const panel = document.getElementById("startup");
+                const retry = panel.querySelector("button");
+                retry.onclick = () => location.reload();
+                function failed() {
+                    panel.querySelector("p").textContent = "Sudoku is taking longer than expected. Check your connection or retry.";
+                    retry.hidden = false;
+                }
+                const timeout = setTimeout(failed, 10000);
+                const ready = new MutationObserver(() => {
+                    if (!document.getElementById("container")) return;
+                    clearTimeout(timeout);
+                    ready.disconnect();
+                    panel.remove();
+                });
+                ready.observe(document.getElementById("main"), { childList: true, subtree: true });
+            })();
+        </script>
+    <script type="module" async src="/./assets/sudoku-dioxus-dxhfb7e05dc2a05cb8.js"></script>
             </body>
 </html>
