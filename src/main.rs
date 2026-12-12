@@ -62,6 +62,7 @@ pub mod app;
 pub mod clock;
 pub mod components;
 pub mod game;
+mod grading;
 pub mod storage;
 
 use app::App;

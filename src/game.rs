@@ -36,22 +36,19 @@ pub type Board = [u8; CELLS];
 /// The number of mistakes that ends a game.
 pub const MAX_MISTAKES: u8 = 3;
 
-/// How hard a puzzle is, which comes down to how many clues it starts with.
+/// The technique needed to solve a new puzzle.
 ///
-/// Every puzzle starts as a minimal one: a uniquely solvable puzzle from
-/// which no clue can be removed, with about 23 to 33 clues (26 to 30 for
-/// most). That is [`Hard`](Self::Hard). [`Easy`](Self::Easy) and
-/// [`Medium`](Self::Medium) then reveal cells of its solution, chosen at
-/// random, as extra clues until the puzzle has [`clues`](Self::clues) of
-/// them. Adding clues from the solution keeps the solution unique.
+/// Start with a unique puzzle made by removing rotationally symmetric
+/// groups of clues. Add random clues from its solution for easier levels,
+/// then grade the result. Uniqueness does not imply individual minimality.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Difficulty {
-    /// 42 clues.
+    /// Naked singles suffice. At least 42 clues.
     Easy,
-    /// 34 clues. The level of a first visit.
+    /// Needs hidden singles. At least 34 clues. The first-visit default.
     #[default]
     Medium,
-    /// A minimal puzzle, as generated.
+    /// Singles alone cannot solve the puzzle.
     Hard,
 }
 
@@ -60,7 +57,7 @@ impl Difficulty {
     pub const ALL: [Self; 3] = [Self::Easy, Self::Medium, Self::Hard];
 
     /// The number of clues a new puzzle of this level has at least, or
-    /// `None` for a minimal puzzle as generated.
+    /// `None` when no extra clues are added.
     #[must_use]
     pub const fn clues(self) -> Option<usize> {
         match self {
@@ -140,18 +137,41 @@ impl Game {
     /// given [`Difficulty`].
     #[must_use]
     pub fn new(difficulty: Difficulty) -> Self {
-        // Generating the puzzle from a solved grid gives us its (unique)
-        // solution without having to solve it.
-        let solved = Sudoku::generate_solved();
-        let mut puzzle =
-            Sudoku::generate_with_symmetry_from(solved, Symmetry::HalfRotation).to_bytes();
-        let solution = solved.to_bytes();
-        if let Some(clues) = difficulty.clues() {
-            reveal(&mut puzzle, &solution, clues, &mut rand::thread_rng());
+        Self::generate(difficulty, &mut rand::thread_rng())
+    }
+
+    fn generate(difficulty: Difficulty, rng: &mut impl Rng) -> Self {
+        // Limit synchronous work on the browser thread. Trying different
+        // extra clues is cheaper than generating another unique grid.
+        for _ in 0..4 {
+            let solved = Sudoku::generate_solved_with_rng(rng);
+            let base =
+                Sudoku::generate_with_symmetry_and_rng_from(solved, Symmetry::HalfRotation, rng)
+                    .to_bytes();
+            let solution = solved.to_bytes();
+            let attempts = if difficulty == Difficulty::Medium {
+                6
+            } else {
+                1
+            };
+            for _ in 0..attempts {
+                let mut puzzle = base;
+                if let Some(clues) = difficulty.clues() {
+                    reveal(&mut puzzle, &solution, clues, rng);
+                }
+                if crate::grading::grade(puzzle) == difficulty {
+                    return Self {
+                        difficulty,
+                        ..Self::with_solution(puzzle, solution)
+                    };
+                }
+            }
         }
-        let mut game = Self::with_solution(puzzle, solution);
-        game.difficulty = difficulty;
-        game
+        let (puzzle, solution) = crate::grading::fallback(difficulty, rng);
+        Self {
+            difficulty,
+            ..Self::with_solution(puzzle, solution)
+        }
     }
 
     /// Starts a game on the given puzzle.
@@ -1200,6 +1220,40 @@ mod tests {
     }
 
     // ---- difficulty ----
+
+    #[test]
+    fn seeded_generation_preserves_grade_and_uniqueness() {
+        use rand::SeedableRng;
+        for level in Difficulty::ALL {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(42);
+            for _ in 0..32 {
+                let game = Game::generate(level, &mut rng);
+                assert_eq!(crate::grading::grade(game.puzzle), level);
+                assert_eq!(
+                    Game::from_puzzle(game.puzzle).expect("unique").solution,
+                    game.solution
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual timing, run with --release --ignored --nocapture"]
+    fn benchmark_generation() {
+        use rand::SeedableRng;
+        for level in Difficulty::ALL {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(42);
+            let mut times = Vec::new();
+            for _ in 0..500 {
+                let start = std::time::Instant::now();
+                let game = Game::generate(level, &mut rng);
+                times.push(start.elapsed());
+                assert_eq!(crate::grading::grade(game.puzzle), level);
+            }
+            times.sort_unstable();
+            println!("{level:?} median {:?}, p95 {:?}", times[249], times[474]);
+        }
+    }
 
     #[test]
     fn levels_have_their_number_of_clues_and_a_matching_solution() {

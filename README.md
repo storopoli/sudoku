@@ -8,6 +8,16 @@
 
 I tell the history of this game in the [blog post](https://storopoli.com/posts/2024-01-30-sudoku.html).
 
+## Difficulty
+
+- **Easy** puzzles can be solved by filling cells with only one possible digit.
+- **Medium** puzzles also require finding the only place a digit can go in a row, column or box.
+- **Hard** puzzles require more than these two techniques.
+
+The generator grades each unique puzzle. After four grids it falls back to
+random permutations of previously graded puzzles, keeping generation bounded.
+Existing saves keep their original difficulty.
+
 ## Performance
 
 🔫
@@ -38,13 +48,6 @@ dx bundle --web --release
 scripts/finish-bundle.sh dist/public
 ```
 
-## License
-
-The source code is licensed under a
-[MIT License](https://opensource.org/license/mit/).
-
-[![MIT](https://upload.wikimedia.org/wikipedia/commons/f/f8/License_icon-mit-88x31-2.svg)](https://opensource.org/license/mit/)
-
 Run the browser regression suite after building and finishing the release bundle.
 
 ```bash
@@ -52,3 +55,13 @@ npm install --no-save --ignore-scripts playwright-core@1.66.0
 node_modules/.bin/playwright-core install chromium
 node tests/browser.cjs
 ```
+
+Run the seeded generation benchmark with
+`cargo test --release benchmark_generation -- --ignored --nocapture`.
+
+## License
+
+The source code is licensed under a
+[MIT License](https://opensource.org/license/mit/).
+
+[![MIT](https://upload.wikimedia.org/wikipedia/commons/f/f8/License_icon-mit-88x31-2.svg)](https://opensource.org/license/mit/)
