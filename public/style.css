@@ -564,3 +564,13 @@ button.play-again {
   flex-basis: 100%;
   text-align: center;
 }
+
+#startup {
+  margin: 20vh auto;
+  max-width: 24rem;
+  padding: 1rem;
+  text-align: center;
+}
+
+#startup button { margin: auto; padding: 0 2rem; }
+#startup button[hidden] { display: none; }

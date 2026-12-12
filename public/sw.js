@@ -23,32 +23,40 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("sudoku-") && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
+// Keep public files and navigation fresh. A server error still resolves
+// fetch(), so check the status before deciding whether to use the cache.
+async function networkFirst(request, fallback) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(request, { signal: controller.signal });
+    if (response.status < 500 && response.status !== 408) return response;
+    return (await caches.match(fallback, { cacheName: CACHE })) || response;
+  } catch (error) {
+    const cached = await caches.match(fallback, { cacheName: CACHE });
+    if (cached) return cached;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) {
-    return;
-  }
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    // Network first so an online visit always gets the current index.html
-    // (and therefore the current hashed assets); cached copy when offline.
-    event.respondWith(fetch(request).catch(() => caches.match("/")));
-    return;
+    event.respondWith(networkFirst(request, "/"));
+  } else if (url.pathname.startsWith("/assets/")) {
+    // Hashed assets are immutable.
+    event.respondWith(caches.match(request, { cacheName: CACHE }).then(hit => hit || fetch(request)));
+  } else if (PRECACHE.includes(url.pathname)) {
+    event.respondWith(networkFirst(request, url.pathname));
   }
-
-  if (!new URL(request.url).pathname.startsWith("/assets/")) {
-    // Files from public/ (style.css, the manifest, icons) keep their names
-    // across deploys: network first, so a new index.html never meets a
-    // stale stylesheet from the previous deploy's cache.
-    event.respondWith(fetch(request).catch(() => caches.match(request)));
-    return;
-  }
-
-  // Hashed assets never change under the same name: cache first.
-  event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
 });

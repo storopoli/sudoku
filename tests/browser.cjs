@@ -13,8 +13,14 @@ const puzzle = "5300700006001950000980000608000600034008030017000200060600002800
 const fresh = `2;M;0;0;${puzzle};;`;
 const key = "sudoku.game";
 let browser, context, url, errors;
+const failures = new Map();
+let upgrade = false;
 const server = http.createServer((req, res) => {
   const name = new URL(req.url, "http://localhost").pathname.slice(1) || "index.html";
+  if (failures.has(name)) {
+    res.writeHead(failures.get(name)).end("Server unavailable");
+    return;
+  }
   const file = path.join(root, name);
   if (!file.startsWith(root + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
     res.writeHead(404).end();
@@ -22,7 +28,11 @@ const server = http.createServer((req, res) => {
   }
   res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
   res.setHeader("Cache-Control", "no-store");
-  res.end(fs.readFileSync(file));
+  if (upgrade && name === "sw.js") {
+    res.end(fs.readFileSync(file, "utf8").replace(/"[0-9a-f]{16}"/, '"next"'));
+  } else {
+    res.end(fs.readFileSync(file));
+  }
 });
 
 before(async () => {
@@ -38,6 +48,8 @@ beforeEach(async () => {
   context.on("weberror", event => errors.push(event.error().message));
 });
 afterEach(async () => {
+  upgrade = false;
+  failures.clear();
   await context.close();
   assert.deepEqual(errors, []);
 });
@@ -138,4 +150,60 @@ test("Tab selects the first cell, arrows move and dialog focus wraps and returns
   await page.keyboard.press("Escape");
   await page.waitForSelector(".input.selected:focus");
   assert.ok(await selected.evaluate(el => el === document.activeElement));
+});
+
+test("offline and server errors use this version of the cached app", async () => {
+  const page = await context.newPage();
+  await page.goto(url + "manifest.json");
+  await page.evaluate(async () => {
+    await caches.open("other-app");
+    await caches.open("sudoku-obsolete");
+  });
+  await page.goto(url);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const names = await page.evaluate(() => caches.keys());
+  assert.ok(names.includes("other-app"));
+  assert.ok(!names.includes("sudoku-obsolete"));
+  failures.set("index.html", 503);
+  failures.set("style.css", 502);
+  failures.set("keys.js", 500);
+  for (const offline of [false, true]) {
+    await context.setOffline(offline);
+    await page.reload();
+    await page.waitForSelector(".board");
+    assert.equal(await page.locator(".board").evaluate(el => getComputedStyle(el).display), "grid");
+    await page.keyboard.press("n");
+    await page.waitForSelector(".dialog");
+  }
+});
+
+test("a failed bootstrap exposes a working retry", async () => {
+  const page = await context.newPage();
+  await page.clock.install();
+  await page.route("**/*.wasm", route => route.abort());
+  // The generated loader reports a failed module load in this scenario.
+  await page.goto(url);
+  await page.clock.fastForward(11000);
+  await page.waitForSelector("#startup button:visible");
+  assert.ok(errors.every(message => /fetch|WebAssembly|network/i.test(message)));
+  errors.length = 0;
+  await page.unroute("**/*.wasm");
+  await page.locator("#startup button").click();
+  await page.waitForSelector(".board");
+  assert.equal(await page.locator("#startup").count(), 0);
+});
+
+test("an upgrade waits for old clients and replaces its predecessor", async () => {
+  const page = await open(fresh);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  upgrade = true;
+  await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting);
+  await page.close();
+  const next = await open();
+  await next.waitForFunction(async () => {
+    const names = (await caches.keys()).filter(name => name.startsWith("sudoku-"));
+    return names.length === 1 && names[0] === "sudoku-next";
+  });
+  assert.match(await stored(next), /530070000/);
 });

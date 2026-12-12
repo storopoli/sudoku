@@ -17,7 +17,7 @@
                 // controlled the page; drop it.
                 navigator.serviceWorker.getRegistrations().then((registrations) => {
                     for (const registration of registrations) {
-                        if (new URL(registration.scope).pathname !== "/") {
+                        if (new URL(registration.scope).pathname === "/assets/") {
                             registration.unregister();
                         }
                     }
@@ -29,6 +29,30 @@
         {style_include}
     </head>
     <body>
+        <div id="startup" role="status">
+            <p>Loading Sudoku…</p>
+            <button type="button" hidden>Retry</button>
+            <noscript>Enable JavaScript to play Sudoku.</noscript>
+        </div>
         <div id="main"></div>
+        <script>
+            (() => {
+                const panel = document.getElementById("startup");
+                const retry = panel.querySelector("button");
+                retry.onclick = () => location.reload();
+                function failed() {
+                    panel.querySelector("p").textContent = "Sudoku is taking longer than expected. Check your connection or retry.";
+                    retry.hidden = false;
+                }
+                const timeout = setTimeout(failed, 10000);
+                const ready = new MutationObserver(() => {
+                    if (!document.getElementById("container")) return;
+                    clearTimeout(timeout);
+                    ready.disconnect();
+                    panel.remove();
+                });
+                ready.observe(document.getElementById("main"), { childList: true, subtree: true });
+            })();
+        </script>
     </body>
 </html>
