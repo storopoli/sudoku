@@ -44,3 +44,11 @@ The source code is licensed under a
 [MIT License](https://opensource.org/license/mit/).
 
 [![MIT](https://upload.wikimedia.org/wikipedia/commons/f/f8/License_icon-mit-88x31-2.svg)](https://opensource.org/license/mit/)
+
+Run the browser regression suite after building and finishing the release bundle.
+
+```bash
+npm install --no-save --ignore-scripts playwright-core@1.66.0
+node_modules/.bin/playwright-core install chromium
+node tests/browser.cjs
+```

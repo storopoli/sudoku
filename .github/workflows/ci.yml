@@ -27,6 +27,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check
         run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Check browser code
+        run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
       - name: rustfmt
         run: cargo fmt --all --check
 

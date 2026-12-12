@@ -542,3 +542,15 @@ button.play-again {
     grid-area: hud;
   }
 }
+
+.save-warning {
+  margin: 0;
+  padding: 8px;
+  color: var(--danger-text);
+  background: var(--danger);
+  border-radius: 8px;
+}
+
+@media (orientation: landscape) and (min-width: 560px) {
+  .save-warning { grid-column: 2; }
+}
