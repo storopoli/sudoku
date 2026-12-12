@@ -29,6 +29,8 @@ use crate::storage::Session;
 #[derive(Props, Copy, Clone, PartialEq, Eq)]
 struct NumberButtonProps {
     number: u8,
+    complete: bool,
+    pencil: bool,
     disabled: bool,
 }
 
@@ -44,10 +46,16 @@ fn NumberButton(props: NumberButtonProps) -> Element {
 
     rsx!(
         button {
-            class: "number",
+            class: if props.complete { "number complete" } else { "number" },
+            aria_label: props.complete.then(|| format!("{number}, complete")),
             disabled: props.disabled,
             onclick: move |_| {
-                if game.write().enter(number) {
+                let changed = if props.pencil {
+                    game.write().pencil(number)
+                } else {
+                    game.write().enter(number)
+                };
+                if changed {
                     edits.set(());
                 }
             },
@@ -152,6 +160,8 @@ fn SolvedMessage(solved: bool, over: bool) -> Element {
 pub fn SudokuBoard() -> Element {
     let mut game = use_context::<Signal<Game>>();
     let mut edits = use_context::<Session>().edits;
+    let mut pencil = use_context::<Signal<bool>>();
+    let marking = pencil();
     let state = game.read();
     let Snapshot {
         board,
@@ -160,11 +170,15 @@ pub fn SudokuBoard() -> Element {
         solved,
         over,
         can_undo,
+        notes,
+        complete,
     } = use_context::<Memo<Snapshot>>()();
     let selected = state.selected();
     let finished = solved || over;
     let editable = !finished && selected.is_some_and(|cell| !state.is_given(cell));
-    let erasable = editable && selected.is_some_and(|cell| board[usize::from(cell)] != 0);
+    let highlighted = selected.map_or(0, |i| board[usize::from(i)]);
+    let erasable =
+        editable && (highlighted != 0 || selected.is_some_and(|i| notes[usize::from(i)] != 0));
 
     let cells = (0..81u8).zip(board).zip(conflicts).zip(wrong).map(
         |(((index, value), conflicting), wrong)| {
@@ -173,6 +187,8 @@ pub fn SudokuBoard() -> Element {
                 index,
                 value,
                 given: state.is_given(index),
+                notes: notes[usize::from(index)],
+                matching: highlighted != 0 && value == highlighted && selected != Some(index),
                 selected: selected == Some(index),
                 related: selected.is_some_and(|s| are_peers(s, index)),
                 conflicting,
@@ -199,7 +215,9 @@ pub fn SudokuBoard() -> Element {
             for number in 1..=9 {
                 NumberButton {
                     number,
-                    disabled: !editable || selected.is_some_and(|i| board[usize::from(i)] == number),
+                    complete: complete[usize::from(number)],
+                    pencil: marking,
+                    disabled: !editable || if marking { highlighted != 0 } else { highlighted == number },
                 }
             }
             IconButton {
@@ -229,6 +247,19 @@ pub fn SudokuBoard() -> Element {
                 onclick: move |_| {
                     if game.write().undo().is_some() { edits.set(()); }
                 },
+            }
+            button {
+                class: "icon pencil",
+                aria_pressed: if marking { "true" } else { "false" },
+                disabled: finished,
+                onclick: move |_| pencil.toggle(),
+                svg {
+                    width: "24", height: "24", view_box: "0 0 24 24",
+                    fill: "none", stroke: "currentColor", stroke_width: "1.5",
+                    "aria-hidden": "true",
+                    path { d: "M4 16 17 3 21 7 8 20 3 21Z M14 6 18 10 M4 16 8 20" }
+                }
+                span { class: "label", "Notes" }
             }
             NewButton {}
         }

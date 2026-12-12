@@ -79,6 +79,7 @@ html {
 
 body {
   margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -191,7 +192,7 @@ h1 {
 }
 
 .actions {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .board,
@@ -366,8 +367,9 @@ button.play-again {
    well apart from them. */
 .footer {
   display: flex;
-  justify-content: center;
-  margin-top: 20px;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -416,7 +418,7 @@ button.play-again {
 
   @supports (height: 100dvh) {
     .board {
-      width: min(var(--board-max), 100dvh - 2 * var(--gutter), 100cqw - var(--side-min) - 20px);
+      width: min(var(--board-max), 100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 * var(--gutter), 100cqw - var(--side-min) - 20px);
     }
   }
 
@@ -552,7 +554,18 @@ button.play-again {
 }
 
 @media (orientation: landscape) and (min-width: 560px) {
-  .save-warning { grid-column: 2; }
+  .app:has(.save-warning) {
+    grid-template-areas:
+      "board title"
+      "board warning"
+      "board hud"
+      "board status"
+      "board pad"
+      "board actions"
+      "board footer";
+    grid-template-rows: repeat(6, auto) 1fr;
+  }
+  .save-warning { grid-area: warning; }
 }
 
 .board > div.wrong {
@@ -574,3 +587,58 @@ button.play-again {
 
 #startup button { margin: auto; padding: 0 2rem; }
 #startup button[hidden] { display: none; }
+
+.board > div.matching:not(.conflict, .wrong) {
+  background: var(--selected);
+}
+.board.solved > div.matching { background: var(--solved); }
+
+.marks {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  place-items: center;
+  font-size: 3cqi;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.pencil[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.number.complete { position: relative; }
+.number.complete::after {
+  content: "\2713";
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.help { width: 100%; line-height: 1.45; }
+.help summary {
+  cursor: pointer;
+  text-align: center;
+  color: var(--accent);
+  padding: 12px 0;
+  font-weight: 600;
+}
+
+@media (max-width: 359px), (max-height: 640px) {
+  .app { gap: 6px; padding-block: 4px; }
+  h1 { font-size: 1.375rem; }
+  .hud { font-size: 0.9375rem; gap: 2px 6px; }
+  .dialog { padding: 14px; }
+  .levels button { font-size: 1rem; }
+  .pad, .actions { gap: 5px; }
+  .pad button, .actions button { min-height: 44px; padding: 2px; }
+  .actions .glyph, .actions svg, .pad .glyph { width: 21px; height: 21px; }
+}
+
+@media (max-width: 320px) {
+  .hud { font-size: 0.875rem; }
+}

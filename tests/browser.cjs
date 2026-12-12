@@ -252,3 +252,88 @@ test("release WASM fits the compressed download budget", () => {
   console.log(`WASM gzip size: ${bytes} bytes`);
   assert.ok(bytes <= 230 * 1024);
 });
+
+test("notes survive reload, erase and undo without spending a mistake", async () => {
+  const page = await open(fresh);
+  await cell(page, 2).click();
+  await page.keyboard.press("p");
+  await page.waitForSelector('.pencil[aria-pressed="true"]');
+  await page.keyboard.press("1");
+  await page.keyboard.press("4");
+  await page.waitForFunction(k => localStorage.getItem(k).endsWith("2.p1,2.p4"), key);
+  await page.reload();
+  await page.waitForSelector(".marks");
+  assert.match(await cell(page, 2).getAttribute("aria-label"), /notes 1 4/);
+  await page.keyboard.press("Delete");
+  await page.waitForSelector(".marks", { state: "detached" });
+  await page.keyboard.press("Control+z");
+  await page.waitForSelector(".marks");
+  await page.keyboard.press("4");
+  await page.waitForSelector(".marks", { state: "detached" });
+  assert.equal(await cell(page, 2).textContent(), "4");
+  assert.equal(await page.locator(".mistakes").textContent(), "Mistakes: 0/3");
+  await page.keyboard.press("Control+z");
+  await page.waitForSelector(".marks");
+  assert.match(await cell(page, 2).getAttribute("aria-label"), /notes 1 4/);
+});
+
+test("matching and completion indicators follow correct placements and undo", async () => {
+  const page = await open("2;M;0;0;004678912672195348198342567859761423426853791713924856961537284287419635345286179;0;");
+  const five = page.locator(".number").nth(4);
+  assert.ok(!(await five.getAttribute("class")).includes("complete"));
+  await page.keyboard.press("5");
+  await page.waitForSelector(".number.complete[aria-label^='5']");
+  assert.equal(await page.locator(".matching").count(), 8);
+  await page.keyboard.press("Control+z");
+  await page.waitForSelector(".number.complete[aria-label^='5']", { state: "detached" });
+  assert.equal(await page.locator(".matching").count(), 0);
+});
+
+test("small screens keep actions visible and allow touch notes", async () => {
+  const mobile = await browser.newContext({ isMobile: true, hasTouch: true });
+  try {
+    const page = await mobile.newPage();
+    await page.goto(url);
+    await page.waitForSelector(".board");
+    for (const [width, height] of [[320,568], [360,640], [375,667], [390,844], [412,732],
+      [568,320], [667,375], [844,390], [768,1024], [1280,720]]) {
+      await page.setViewportSize({ width, height });
+      const { bottom, overflow, smallest } = await page.evaluate(() => ({
+        bottom: document.querySelector(".actions").getBoundingClientRect().bottom,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        smallest: Math.min(...[...document.querySelectorAll(".actions button,.pad button")]
+          .flatMap(b => [b.offsetHeight, b.offsetWidth])),
+      }));
+      assert.ok(!overflow && bottom <= height && smallest >= 44, JSON.stringify({ width, height, bottom, overflow, smallest }));
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator(".input").first().tap();
+    await page.locator(".pencil").tap();
+    await page.locator(".number").first().tap();
+    await page.waitForSelector(".marks");
+    await page.locator(".new").tap();
+    await page.locator(".levels button").first().tap();
+    await page.waitForSelector('.pencil[aria-pressed="false"]');
+    assert.equal(await page.locator(".marks").count(), 0);
+  } finally { await mobile.close(); }
+});
+
+test("automated accessibility checks in light, dark and dialog states", async () => {
+  const page = await open(fresh);
+  await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
+  for (const state of ["light", "dark", "dialog"]) {
+    if (state === "dark") {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await cell(page, 2).click();
+      await page.keyboard.press("1");
+      await page.waitForSelector(".wrong");
+    }
+    if (state === "dialog") {
+      await page.keyboard.press("n");
+      await page.waitForSelector(".dialog");
+    }
+    const violations = await page.evaluate(async () =>
+      (await axe.run()).violations.map(v => [v.id, v.nodes[0].target, v.nodes[0].failureSummary]));
+    assert.deepEqual(violations, [], state + " accessibility");
+  }
+});

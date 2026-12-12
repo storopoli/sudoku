@@ -8,6 +8,16 @@
 
 I tell the history of this game in the [blog post](https://storopoli.com/posts/2024-01-30-sudoku.html).
 
+## Playing
+
+Select a cell and use the keypad or press 1–9. Select **Notes** or press
+**P** to toggle pencil mode. A second tap removes a mark. Erase clears all
+marks in the selected cell. Undo restores them, even after reloading the game.
+A check mark on the keypad means all nine copies of that digit are correct.
+
+Three mistakes end the game. Undo preserves the mistake count. Open
+**How to play & shortcuts** under the controls for the full keyboard guide.
+
 ## Difficulty
 
 - **Easy** puzzles can be solved by filling cells with only one possible digit.
@@ -51,7 +61,7 @@ scripts/finish-bundle.sh dist/public
 Run the browser regression suite after building and finishing the release bundle.
 
 ```bash
-npm install --no-save --ignore-scripts playwright-core@1.66.0
+npm install --no-save --ignore-scripts playwright-core@1.66.0 axe-core@4.14.1
 node_modules/.bin/playwright-core install chromium
 node tests/browser.cjs
 ```

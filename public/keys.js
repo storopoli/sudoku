@@ -13,6 +13,7 @@
 //   arrows                      move the selection, stopping at the edges
 //   Enter, Space                select the focused cell
 //   Ctrl+Z, Cmd+Z               undo
+//   P                           pencil marks
 //   H                           hint
 //   N                           new game
 //   Esc                         "Keep playing", while the dialog is open
@@ -61,13 +62,15 @@
       }
       if (!repeat) press("button.undo");
     } else if (/^[1-9]$/.test(key)) {
-      [...document.querySelectorAll("button.number")].find((b) => b.textContent === key)?.click();
+      if (!repeat) document.querySelectorAll("button.number")[Number(key) - 1]?.click();
     } else if (key === "0" || key === "Backspace" || key === "Delete") {
       press("button.delete");
     } else if (MOVES[key]) {
       move(MOVES[key]);
     } else if ((key === "Enter" || key === " ") && isCell(document.activeElement)) {
       document.activeElement.click();
+    } else if (lower === "p") {
+      if (!repeat) press("button.pencil");
     } else if (lower === "h") {
       if (!repeat) press("button.hint");
     } else if (lower === "n") {
