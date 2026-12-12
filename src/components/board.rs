@@ -18,7 +18,8 @@ use dioxus::prelude::*;
 
 use crate::components::cell::Cell;
 use crate::components::new_game::{NewButton, NewGame};
-use crate::game::{Game, MAX_MISTAKES, are_peers};
+use crate::game::{Game, MAX_MISTAKES, Snapshot, are_peers};
+use crate::storage::Session;
 
 /// Component Props for [`NumberButton`]
 ///
@@ -39,13 +40,16 @@ struct NumberButtonProps {
 fn NumberButton(props: NumberButtonProps) -> Element {
     let number = props.number;
     let mut game = use_context::<Signal<Game>>();
+    let mut edits = use_context::<Session>().edits;
 
     rsx!(
         button {
             class: "number",
             disabled: props.disabled,
             onclick: move |_| {
-                game.write().enter(number);
+                if game.write().enter(number) {
+                    edits.set(());
+                }
             },
             "{number}"
         }
@@ -147,13 +151,17 @@ fn SolvedMessage(solved: bool, over: bool) -> Element {
 #[component]
 pub fn SudokuBoard() -> Element {
     let mut game = use_context::<Signal<Game>>();
+    let mut edits = use_context::<Session>().edits;
     let state = game.read();
-    let board = state.board();
-    let conflicts = state.conflicts();
-    let wrong = state.wrong();
+    let Snapshot {
+        board,
+        wrong,
+        conflicts,
+        solved,
+        over,
+        can_undo,
+    } = use_context::<Memo<Snapshot>>()();
     let selected = state.selected();
-    let solved = state.is_solved();
-    let over = state.is_over();
     let finished = solved || over;
     let editable = !finished && selected.is_some_and(|cell| !state.is_given(cell));
     let erasable = editable && selected.is_some_and(|cell| board[usize::from(cell)] != 0);
@@ -191,7 +199,7 @@ pub fn SudokuBoard() -> Element {
             for number in 1..=9 {
                 NumberButton {
                     number,
-                    disabled: !editable,
+                    disabled: !editable || selected.is_some_and(|i| board[usize::from(i)] == number),
                 }
             }
             IconButton {
@@ -199,7 +207,7 @@ pub fn SudokuBoard() -> Element {
                 label: "Erase",
                 disabled: !erasable,
                 onclick: move |_| {
-                    game.write().erase();
+                    if game.write().erase() { edits.set(()); }
                 },
             }
         }
@@ -211,15 +219,15 @@ pub fn SudokuBoard() -> Element {
                 label: "Hint",
                 disabled: finished,
                 onclick: move |_| {
-                    game.write().hint(&mut rand::thread_rng());
+                    if game.write().hint(&mut rand::thread_rng()).is_some() { edits.set(()); }
                 },
             }
             IconButton {
                 kind: "undo",
                 label: "Undo",
-                disabled: !state.can_undo(),
+                disabled: !can_undo,
                 onclick: move |_| {
-                    game.write().undo();
+                    if game.write().undo().is_some() { edits.set(()); }
                 },
             }
             NewButton {}

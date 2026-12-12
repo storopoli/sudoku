@@ -24,7 +24,7 @@ use crate::storage;
 ///
 /// The game starts from the one [saved](crate::storage) in the browser, if
 /// there is a valid one, and is saved again, with its time, after every
-/// change. Otherwise a new game starts at the level last chosen, or at
+/// move. Selection is included with the next move or on page hide. Otherwise a new game starts at the level last chosen, or at
 /// [`Medium`](crate::game::Difficulty::Medium) on a first visit.
 ///
 /// It is designed to be used as the root of the web application,
@@ -42,11 +42,16 @@ pub fn App() -> Element {
     });
     use_context_provider(|| session);
     use_context_provider(|| game);
-    let timer = use_timer(game, elapsed, session);
+    let snapshot = use_memo(move || {
+        drop(session.edits.read());
+        game.peek().snapshot()
+    });
+    use_context_provider(|| snapshot);
+    let timer = use_timer(game, elapsed, session, snapshot);
     // runs again whenever the game changes, but not on a tick
     use_effect(move || {
         // Subscribe here, then read the latest state once we own the lock.
-        drop(game.read());
+        drop(session.edits.read());
         storage::schedule_save(move || session.save(&game.peek(), timer.seconds()));
     });
     let new_game = use_new_game(level, timer);

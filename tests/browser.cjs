@@ -207,3 +207,48 @@ test("an upgrade waits for old clients and replaces its predecessor", async () =
   });
   assert.match(await stored(next), /530070000/);
 });
+
+test("selection, idle time and rejected input do not write to storage", async () => {
+  await context.addInitScript(() => {
+    window.saves = 0;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === "sudoku.game") window.saves++;
+      return set.call(this, k, v);
+    };
+  });
+  const page = await open(fresh);
+  await cell(page, 0).click();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("1");
+  await page.evaluate(() => { Date.now = () => 1; });
+  await page.waitForFunction(() => document.querySelector(".timer").textContent !== "Time 0:00");
+  await page.evaluate(() => navigator.locks.request("sudoku.game", () => {}));
+  assert.equal(await page.evaluate(() => window.saves), 0);
+  await cell(page, 2).click();
+  await page.keyboard.press("4");
+  await page.waitForFunction(() => window.saves === 1);
+  await page.keyboard.press("4");
+  await page.evaluate(() => navigator.locks.request("sudoku.game", () => {}));
+  assert.equal(await page.evaluate(() => window.saves), 1);
+});
+
+test("finished games stop the timer and new games restart it", async () => {
+  const page = await open("2;M;0;19;034678912672195348198342567859761423426853791713924856961537284287419635345286179;0;");
+  await page.keyboard.press("5");
+  await page.waitForSelector(".solved");
+  const frozen = await page.locator(".timer").textContent();
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator(".timer").textContent(), frozen);
+  await page.keyboard.press("n");
+  await page.locator(".levels button").first().click();
+  await page.waitForFunction(() => document.querySelector(".timer").textContent === "Time 0:01");
+});
+
+test("release WASM fits the compressed download budget", () => {
+  const assets = path.join(root, "assets");
+  const wasm = fs.readdirSync(assets).filter(name => name.endsWith(".wasm"));
+  assert.equal(wasm.length, 1, "build into a clean bundle directory");
+  const bytes = require("node:zlib").gzipSync(fs.readFileSync(path.join(assets, wasm[0]))).length;
+  console.log(`WASM gzip size: ${bytes} bytes`);
+  assert.ok(bytes <= 230 * 1024);
+});
