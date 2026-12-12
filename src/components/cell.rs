@@ -134,7 +134,9 @@ pub fn Cell(props: CellProps) -> Element {
     rsx!(
         div {
             onclick: move |_| {
-                game.write().select(index);
+                if game.peek().selected() != Some(index) {
+                    game.write().select(index);
+                }
             },
             class: "{class}",
             id: "{index}",

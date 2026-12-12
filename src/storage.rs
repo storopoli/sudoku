@@ -52,6 +52,8 @@ fn decode(text: &str) -> Result<(Game, u32), Problem> {
 #[derive(Clone, Copy)]
 pub struct Session {
     revision: Signal<Option<String>>,
+    /// The save effect tracks accepted moves, not transient cell selection.
+    pub edits: Signal<()>,
     pub problem: Signal<Option<Problem>>,
 }
 
@@ -71,6 +73,7 @@ impl Session {
             .and_then(|s| s.as_deref().map(decode).transpose());
         let session = Self {
             revision: Signal::new(raw.ok().flatten()),
+            edits: Signal::new(()),
             problem: Signal::new(result.as_ref().err().copied()),
         };
         let (game, elapsed) = result

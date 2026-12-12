@@ -17,7 +17,7 @@
 use dioxus::prelude::*;
 
 use crate::clock::{Clock, format_elapsed};
-use crate::game::Game;
+use crate::game::{Game, Snapshot};
 use crate::storage;
 
 /// The clock of the current game, shared through context by [`use_timer`].
@@ -27,6 +27,8 @@ pub struct Timer {
     clock: Signal<Clock>,
     /// The whole seconds shown, which is what the display renders from.
     shown: Signal<u32>,
+    #[cfg(target_arch = "wasm32")]
+    timeout: Signal<Option<i32>>,
 }
 
 impl Timer {
@@ -50,6 +52,9 @@ impl Timer {
     /// Runs or pauses the clock: it runs only while the game is in play and
     /// the page is visible.
     fn run(mut self, running: bool) {
+        if self.clock.peek().is_running() == running {
+            return;
+        }
         let now = now();
         let mut clock = self.clock.write();
         if running {
@@ -63,9 +68,26 @@ impl Timer {
 
     /// Updates the seconds shown, if they changed.
     fn refresh(mut self) {
-        let seconds = self.seconds();
+        let time = now();
+        let seconds = self.clock.peek().seconds(time);
         if *self.shown.peek() != seconds {
             self.shown.set(seconds);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(window) = web_sys::window() {
+            if let Some(id) = self.timeout.write().take() {
+                window.clear_timeout_with_handle(id);
+            }
+            let clock = *self.clock.peek();
+            if clock.is_running() {
+                let delay = i32::try_from(clock.until_next_second(time)).unwrap_or(1000);
+                let tick = js_function(move || self.refresh());
+                self.timeout.set(
+                    window
+                        .set_timeout_with_callback_and_timeout_and_arguments_0(&tick, delay)
+                        .ok(),
+                );
+            }
         }
     }
 }
@@ -75,15 +97,23 @@ impl Timer {
 ///
 /// Call it once, in the root component, with the game signal it provides.
 #[must_use]
-pub fn use_timer(game: Signal<Game>, elapsed: u32, session: storage::Session) -> Timer {
+pub fn use_timer(
+    game: Signal<Game>,
+    elapsed: u32,
+    session: storage::Session,
+    snapshot: Memo<Snapshot>,
+) -> Timer {
     let timer = use_context_provider(|| Timer {
         clock: Signal::new(Clock::new(elapsed)),
         shown: Signal::new(elapsed),
+        #[cfg(target_arch = "wasm32")]
+        timeout: Signal::new(None),
     });
 
     // Runs again whenever the game changes, e.g. when it is finished.
     use_effect(move || {
-        let finished = game.read().is_finished();
+        let state = snapshot.read();
+        let finished = state.solved || state.over;
         timer.run(!finished && !is_hidden());
     });
 
@@ -104,11 +134,6 @@ pub fn use_timer(game: Signal<Game>, elapsed: u32, session: storage::Session) ->
         });
     });
 
-    // Checks the clock four times a second, so that the time shown is never
-    // more than a quarter of a second behind; it re-renders only when the
-    // seconds change.
-    use_hook(move || every(TICK, move || timer.refresh()));
-
     timer
 }
 
@@ -128,18 +153,13 @@ pub fn TimerDisplay() -> Element {
     })
 }
 
-/// How often, in milliseconds, the clock is checked for a new second.
-const TICK: i32 = 250;
-
-/// The current time in milliseconds.
+/// Monotonic time is independent of changes to the device clock.
 #[cfg(target_arch = "wasm32")]
 fn now() -> u64 {
-    let millis = js_sys::Date::now();
-    // A date before 1970 or beyond `u64` is not a clock worth trusting;
-    // both saturate, which `Clock` tolerates.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let millis = millis as u64;
-    millis
+    web_sys::window()
+        .and_then(|w| w.performance())
+        .map_or(0, |p| p.now() as u64)
 }
 
 /// Whether the page is hidden.
@@ -163,15 +183,6 @@ fn on_visibility_change(handler: impl Fn() + 'static) {
         drop(document.add_event_listener_with_callback("visibilitychange", &handler));
     }
     drop(window.add_event_listener_with_callback("pagehide", &handler));
-}
-
-/// Calls `handler` every `millis` milliseconds.
-#[cfg(target_arch = "wasm32")]
-fn every(millis: i32, handler: impl Fn() + 'static) {
-    if let Some(window) = web_sys::window() {
-        let handler = js_function(handler);
-        drop(window.set_interval_with_callback_and_timeout_and_arguments_0(&handler, millis));
-    }
 }
 
 /// Makes `handler` a JavaScript function that runs it in the Dioxus
@@ -202,7 +213,3 @@ const fn is_hidden() -> bool {
 /// Outside the browser there is no page to hide.
 #[cfg(not(target_arch = "wasm32"))]
 fn on_visibility_change(_handler: impl Fn() + 'static) {}
-
-/// Outside the browser nothing ticks.
-#[cfg(not(target_arch = "wasm32"))]
-fn every(_millis: i32, _handler: impl Fn() + 'static) {}

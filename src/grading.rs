@@ -3,7 +3,7 @@
 
 use crate::game::{Board, CELLS, Difficulty};
 
-const fn units(i: usize) -> [usize; 3] {
+pub const fn units(i: usize) -> [usize; 3] {
     [i / 9, 9 + i % 9, 18 + i / 27 * 3 + i % 9 / 3]
 }
 

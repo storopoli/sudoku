@@ -52,6 +52,7 @@ impl NewGame {
         self.session.allow_replacement();
         game.write().new_game(level);
         self.timer.restart();
+        self.session.edits.set(());
         self.level.set(level);
         if self.session.check() {
             storage::save_level(level);

@@ -126,6 +126,17 @@ pub struct Game {
     selected: Option<u8>,
 }
 
+/// Values derived from a single replay of the current puzzle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Snapshot {
+    pub board: Board,
+    pub wrong: [bool; CELLS],
+    pub conflicts: [bool; CELLS],
+    pub solved: bool,
+    pub over: bool,
+    pub can_undo: bool,
+}
+
 impl Default for Game {
     fn default() -> Self {
         Self::new(Difficulty::default())
@@ -260,34 +271,42 @@ impl Game {
     /// solution. See [`is_wrong`](Self::is_wrong).
     #[must_use]
     pub fn wrong(&self) -> [bool; CELLS] {
-        let board = self.board();
-        let mut wrong = [false; CELLS];
-        for ((wrong, &value), &answer) in wrong.iter_mut().zip(&board).zip(&self.solution) {
-            *wrong = value != 0 && value != answer;
-        }
-        wrong
+        self.snapshot().wrong
     }
 
-    /// For each cell, whether it holds a digit that also appears in one of
-    /// its [peers](are_peers).
-    ///
-    /// Both sides of a clash are reported, givens included.
+    /// Mark both sides of any clash, including givens.
     #[must_use]
     pub fn conflicts(&self) -> [bool; CELLS] {
+        self.snapshot().conflicts
+    }
+
+    /// Count each digit once per row, column and box, then mark duplicates.
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
         let board = self.board();
-        let mut conflicts = [false; CELLS];
-        for (a, &value_a) in cells().zip(board.iter()) {
-            if value_a == 0 {
-                continue;
-            }
-            for (b, &value_b) in cells().zip(board.iter()) {
-                if value_a == value_b && are_peers(a, b) {
-                    conflicts[usize::from(a)] = true;
-                    break;
-                }
+        let mut counts = [[0u8; 10]; 27];
+        for (i, &value) in board.iter().enumerate() {
+            for unit in crate::grading::units(i) {
+                counts[unit][usize::from(value)] += 1;
             }
         }
-        conflicts
+        let conflicts = std::array::from_fn(|i| {
+            let digit = usize::from(board[i]);
+            digit != 0
+                && crate::grading::units(i)
+                    .iter()
+                    .any(|&u| counts[u][digit] > 1)
+        });
+        let solved = board == self.solution;
+        let over = self.is_over();
+        Snapshot {
+            board,
+            wrong: std::array::from_fn(|i| board[i] != 0 && board[i] != self.solution[i]),
+            conflicts,
+            solved,
+            over,
+            can_undo: !self.history.is_empty() && !over && !solved,
+        }
     }
 
     /// Whether the board matches the solution.
