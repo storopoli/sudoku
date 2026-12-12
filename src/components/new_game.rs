@@ -17,13 +17,11 @@
 //! is not finished yet (see [`Game::is_in_progress`]). Focus then starts on
 //! "Keep playing"; otherwise on the level last chosen.
 //!
-//! Either way the dialog closes and focus goes back to the "New" button.
+//! On dismissal, keys.js returns focus to the opener or the new board.
 //!
 //! <kbd>Esc</kbd> is handled by `public/keys.js`, which presses "Keep
 //! playing": any Dioxus keyboard handler links its whole keyboard event
 //! conversion, about 26 KB of wasm.
-
-use std::rc::Rc;
 
 use dioxus::prelude::*;
 
@@ -31,24 +29,10 @@ use crate::components::timer::Timer;
 use crate::game::{Difficulty, Game};
 use crate::storage;
 
-/// Where the new game question stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Question {
-    /// Not asked.
-    Closed,
-    /// Showing, waiting for an answer.
-    Open,
-    /// Just answered: the dialog is gone and focus should go back to the
-    /// "New" button once the page is no longer inert.
-    Answered,
-}
-
 /// The new game question, shared through context by [`use_new_game`].
 #[derive(Clone, Copy)]
 pub struct NewGame {
-    question: Signal<Question>,
-    /// The "New" button, which gets focus back when the question closes.
-    button: Signal<Option<Rc<MountedData>>>,
+    open: Signal<bool>,
     /// The level last chosen, which the dialog marks.
     level: Signal<Difficulty>,
     /// The clock, which a new game sets back to zero.
@@ -59,7 +43,7 @@ pub struct NewGame {
 impl NewGame {
     /// Opens the new game dialog.
     pub fn open(mut self) {
-        self.question.set(Question::Open);
+        self.open.set(true);
     }
 
     /// Starts a new game of `level`, remembers the choice and closes the
@@ -79,45 +63,28 @@ impl NewGame {
     /// inert, so that only the dialog can be reached.
     #[must_use]
     pub fn is_asking(self) -> bool {
-        (self.question)() == Question::Open
+        (self.open)()
     }
 
     /// Closes the question, keeping the current game.
     fn dismiss(mut self) {
-        self.question.set(Question::Answered);
+        self.open.set(false);
     }
 }
 
 /// Provides the [`NewGame`] question to every component below, with `level`
-/// as the level last chosen and the `timer` to restart, and gives focus back
-/// to the "New" button after each answer.
+/// as the level last chosen and the timer to restart.
 ///
 /// Call it once, in the root component.
 #[must_use]
 pub fn use_new_game(level: Difficulty, timer: Timer) -> NewGame {
     let session = use_context::<storage::Session>();
-    let new_game = use_context_provider(|| NewGame {
-        question: Signal::new(Question::Closed),
-        button: Signal::new(None),
+    use_context_provider(|| NewGame {
+        open: Signal::new(false),
         level: Signal::new(level),
         timer,
         session,
-    });
-    let mut question = new_game.question;
-    // Effects run after the DOM is updated, so the page is no longer inert
-    // here and the button can take focus.
-    use_effect(move || {
-        if question() == Question::Answered {
-            question.set(Question::Closed);
-            if let Some(button) = new_game.button.peek().clone() {
-                spawn(async move {
-                    // Losing focus is harmless; there is nothing to report.
-                    drop(button.set_focus(true).await);
-                });
-            }
-        }
-    });
-    new_game
+    })
 }
 
 /// Component to render the "New" button.
@@ -127,11 +94,9 @@ pub fn use_new_game(level: Difficulty, timer: Timer) -> NewGame {
 #[component]
 pub fn NewButton() -> Element {
     let new_game = use_context::<NewGame>();
-    let mut button = new_game.button;
 
     rsx!(button {
         class: "icon new",
-        onmounted: move |event: MountedEvent| button.set(Some(event.data())),
         onclick: move |_| new_game.open(),
         span { class: "glyph", aria_hidden: "true" }
         span { class: "label", "New" }

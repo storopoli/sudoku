@@ -25,8 +25,13 @@ pub fn StatusBar() -> Element {
         span { class: "level", "{level}" }
         span {
             class: if mistakes > 0 { "mistakes made" } else { "mistakes" },
+            aria_live: "polite",
+            aria_atomic: "true",
             "Mistakes: {mistakes}/{MAX_MISTAKES}"
         }
         TimerDisplay {}
+        if mistakes > 0 && mistakes < MAX_MISTAKES {
+            small { class: "mistake-rule", "Undo keeps the mistake count." }
+        }
     })
 }

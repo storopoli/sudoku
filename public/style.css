@@ -444,7 +444,7 @@ button.play-again {
 
 /* Keyboard focus on the board: a ring outside the cell, over its
    neighbours, in its own colour, so it stays distinct from the selection
-   ring inside. Only for keyboard use: a click or tap does not focus a
+   ring inside. Only for keyboard use: a click or tap focuses the
    cell (see keys.js), and :focus-visible leaves pointer focus plain. */
 .board > div:focus {
   outline: none;
@@ -553,4 +553,14 @@ button.play-again {
 
 @media (orientation: landscape) and (min-width: 560px) {
   .save-warning { grid-column: 2; }
+}
+
+.board > div.wrong {
+  text-decoration: underline;
+  text-underline-offset: 0.1em;
+}
+
+.mistake-rule {
+  flex-basis: 100%;
+  text-align: center;
 }
