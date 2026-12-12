@@ -54,6 +54,7 @@ pub fn App() -> Element {
         drop(session.edits.read());
         storage::schedule_save(move || session.save(&game.peek(), timer.seconds()));
     });
+    use_context_provider(|| Signal::new(false)); // pencil mode
     let new_game = use_new_game(level, timer);
 
     rsx!(
@@ -72,6 +73,13 @@ pub fn App() -> Element {
 
             footer {
                 class: "footer",
+                details {
+                    class: "help",
+                    summary { "How to play & shortcuts" }
+                    p { "Fill each row, column and 3×3 box with 1–9. Three mistakes end the game. Undo keeps the mistake count." }
+                    p { "Turn on Notes to mark possible digits in empty cells. Tap a digit again to remove it. Entering an answer clears that cell’s notes. A check mark means all nine copies are correct." }
+                    p { "Use arrows to move, 1–9 to enter, P for Notes, 0 or Delete to erase, H for a hint, Ctrl or Cmd + Z to undo, N for a new game and Esc to cancel." }
+                }
                 a {
                     href: "https://github.com/storopoli/sudoku",
                     target: "_blank",

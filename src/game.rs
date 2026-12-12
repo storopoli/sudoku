@@ -103,15 +103,55 @@ pub struct Move {
     pub value: u8,
 }
 
+/// A pencil action toggles a candidate, or clears the cell's notes with 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edit {
+    Digit(Move),
+    Pencil(Move),
+}
+
+impl Edit {
+    const fn change(self) -> Move {
+        match self {
+            Self::Digit(mv) | Self::Pencil(mv) => mv,
+        }
+    }
+}
+
+struct Position {
+    board: Board,
+    notes: [u16; CELLS],
+}
+
+impl Position {
+    const fn new(board: Board) -> Self {
+        Self {
+            board,
+            notes: [0; CELLS],
+        }
+    }
+
+    fn apply(&mut self, edit: Edit) {
+        let Move { cell, value } = edit.change();
+        let i = usize::from(cell);
+        match edit {
+            Edit::Digit(_) => {
+                self.board[i] = value;
+                self.notes[i] = 0;
+            }
+            Edit::Pencil(_) if value == 0 => self.notes[i] = 0,
+            Edit::Pencil(_) => self.notes[i] ^= 1 << value,
+        }
+    }
+}
+
 /// The state of one Sudoku game.
 ///
 /// Invariants, upheld by every method:
 ///
 /// - `solution` is the unique solution of `puzzle`.
-/// - Every [`Move`] in `history` targets a cell that is empty in `puzzle`
-///   (so the givens never change), stores a value in `0..=9` that differs
-///   from the cell's value before the move, and was made before the game
-///   was finished: a solved or lost game is final.
+/// - Every edit changes a digit or notes on a non-given before the game
+///   finishes. Notes are only allowed on empty cells.
 /// - `mistakes` is at most [`MAX_MISTAKES`]. Once it is reached, the last
 ///   move in `history` is the wrong digit that reached it.
 /// - `selected` is either `None` or a cell index in `0..81`, and is never
@@ -121,7 +161,7 @@ pub struct Game {
     puzzle: Board,
     solution: Board,
     difficulty: Difficulty,
-    history: Vec<Move>,
+    history: Vec<Edit>,
     mistakes: u8,
     selected: Option<u8>,
 }
@@ -130,6 +170,8 @@ pub struct Game {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Snapshot {
     pub board: Board,
+    pub notes: [u16; CELLS],
+    pub complete: [bool; 10],
     pub wrong: [bool; CELLS],
     pub conflicts: [bool; CELLS],
     pub solved: bool,
@@ -236,12 +278,20 @@ impl Game {
     #[must_use]
     pub fn board(&self) -> Board {
         let mut board = self.puzzle;
-        for mv in &self.history {
-            if let Some(value) = board.get_mut(usize::from(mv.cell)) {
-                *value = mv.value;
+        for edit in &self.history {
+            if let Edit::Digit(mv) = edit {
+                board[usize::from(mv.cell)] = mv.value;
             }
         }
         board
+    }
+
+    fn position(&self) -> Position {
+        let mut position = Position::new(self.puzzle);
+        for &edit in &self.history {
+            position.apply(edit);
+        }
+        position
     }
 
     /// Whether `cell` is one of the puzzle's clues, which the player cannot
@@ -283,9 +333,13 @@ impl Game {
     /// Count each digit once per row, column and box, then mark duplicates.
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
-        let board = self.board();
+        let Position { board, notes } = self.position();
+        let mut correct = [0u8; 10];
         let mut counts = [[0u8; 10]; 27];
         for (i, &value) in board.iter().enumerate() {
+            if value == self.solution[i] {
+                correct[usize::from(value)] += 1;
+            }
             for unit in crate::grading::units(i) {
                 counts[unit][usize::from(value)] += 1;
             }
@@ -301,6 +355,8 @@ impl Game {
         let over = self.is_over();
         Snapshot {
             board,
+            notes,
+            complete: correct.map(|count| count == 9),
             wrong: std::array::from_fn(|i| board[i] != 0 && board[i] != self.solution[i]),
             conflicts,
             solved,
@@ -360,7 +416,7 @@ impl Game {
     ///
     /// Returns whether a move was recorded.
     pub fn enter(&mut self, digit: u8) -> bool {
-        if !(1..=9).contains(&digit) || !self.set_selected(digit) {
+        if !(1..=9).contains(&digit) || !self.edit(digit, false) {
             return false;
         }
         if self.is_wrong_value(self.selected, digit) {
@@ -375,39 +431,56 @@ impl Game {
             .is_some_and(|&answer| value != 0 && value != answer)
     }
 
-    /// Empties the selected cell.
+    /// Toggle a pencil mark on an empty cell without spending a mistake.
+    pub fn pencil(&mut self, digit: u8) -> bool {
+        digit != 0 && self.edit(digit, true)
+    }
+
+    /// Empties the selected cell, including any pencil marks.
     ///
     /// Does nothing if nothing is selected, the selected cell is a given or
     /// it is already empty.
     ///
     /// Returns whether a move was recorded.
     pub fn erase(&mut self) -> bool {
-        self.set_selected(0)
+        self.edit(0, false)
     }
 
-    fn set_selected(&mut self, value: u8) -> bool {
+    fn edit(&mut self, value: u8, pencil: bool) -> bool {
         let Some(cell) = self.selected else {
             return false;
         };
-        if !self.allows(&self.board(), cell, value) {
+        let mv = Move { cell, value };
+        let position = self.position();
+        let clear_notes = value == 0 && position.notes[usize::from(cell)] != 0;
+        let edit = if pencil || clear_notes {
+            Edit::Pencil(mv)
+        } else {
+            Edit::Digit(mv)
+        };
+        if !self.allows(&position, edit) {
             return false;
         }
-        self.history.push(Move { cell, value });
+        self.history.push(edit);
         true
     }
 
-    /// The rule every recorded move obeys, live or replayed by
-    /// [`restore`](Self::restore): on `board`, `cell` may take `value` if it
-    /// is a cell of the board and not a given, `value` is in `0..=9` and
-    /// differs from what the cell holds, and the game is not finished yet.
-    fn allows(&self, board: &Board, cell: u8, value: u8) -> bool {
-        value <= 9
-            && !self.is_given(cell)
-            && !self.is_over()
-            && *board != self.solution
-            && board
-                .get(usize::from(cell))
-                .is_some_and(|&current| current != value)
+    /// Live input and restored edits share the same validation.
+    fn allows(&self, position: &Position, edit: Edit) -> bool {
+        let Move { cell, value } = edit.change();
+        let i = usize::from(cell);
+        if i >= CELLS
+            || value > 9
+            || self.is_given(cell)
+            || self.is_over()
+            || position.board == self.solution
+        {
+            return false;
+        }
+        match edit {
+            Edit::Digit(_) => position.board[i] != value,
+            Edit::Pencil(_) => position.board[i] == 0 && (value != 0 || position.notes[i] != 0),
+        }
     }
 
     /// Fills in one cell with its correct value and selects it.
@@ -436,7 +509,7 @@ impl Game {
         }
         let &cell = candidates.choose(rng)?;
         let value = *self.solution.get(usize::from(cell))?;
-        self.history.push(Move { cell, value });
+        self.history.push(Edit::Digit(Move { cell, value }));
         self.selected = Some(cell);
         Some(cell)
     }
@@ -457,7 +530,7 @@ impl Game {
         if self.is_finished() {
             return None;
         }
-        let mv = self.history.pop()?;
+        let mv = self.history.pop()?.change();
         self.selected = Some(mv.cell);
         Some(mv.cell)
     }
@@ -495,26 +568,36 @@ impl Game {
         mistakes: u8,
         selected: Option<u8>,
     ) -> Option<Self> {
+        let edits = moves.iter().copied().map(Edit::Digit).collect();
+        Self::restore_edits(puzzle, difficulty, edits, mistakes, selected)
+    }
+
+    fn restore_edits(
+        puzzle: Board,
+        difficulty: Difficulty,
+        moves: Vec<Edit>,
+        mistakes: u8,
+        selected: Option<u8>,
+    ) -> Option<Self> {
         let mut game = Self::from_puzzle(puzzle)?;
         game.difficulty = difficulty;
-        let mut board = puzzle;
-        for &mv in moves {
-            if !game.allows(&board, mv.cell, mv.value) {
+        let mut position = Position::new(puzzle);
+        for &edit in &moves {
+            if !game.allows(&position, edit) {
                 return None;
             }
-            *board.get_mut(usize::from(mv.cell))? = mv.value;
-            game.history.push(mv);
+            position.apply(edit);
         }
         let in_range = selected.is_none_or(|cell| usize::from(cell) < CELLS);
         if !in_range || (selected.is_none() && !moves.is_empty()) {
             return None;
         }
-        let lost_on_last_move = moves
-            .last()
-            .is_some_and(|mv| game.is_wrong_value(Some(mv.cell), mv.value));
+        let lost_on_last_move = matches!(moves.last(), Some(Edit::Digit(mv))
+            if game.is_wrong_value(Some(mv.cell), mv.value));
         if mistakes > MAX_MISTAKES || (mistakes == MAX_MISTAKES && !lost_on_last_move) {
             return None;
         }
+        game.history = moves;
         game.mistakes = mistakes;
         game.selected = selected;
         Some(game)
@@ -526,14 +609,15 @@ impl Game {
     /// Only what cannot be derived is stored, as seven fields separated by
     /// `;`:
     ///
-    /// 1. the format version, [`SAVE_VERSION`];
+    /// 1. the format version, [`SAVE_VERSION`] or [`NOTES_VERSION`];
     /// 2. the level, as its [code](Difficulty::code): `E`, `M` or `H`;
     /// 3. the number of mistakes, in decimal;
     /// 4. `elapsed`, in decimal;
     /// 5. the puzzle, 81 digits row by row, `0` for an empty cell;
     /// 6. the selected cell in decimal, or nothing;
     /// 7. the moves, oldest first, separated by `,`, each written
-    ///    `cell.value` in decimal.
+    ///    `cell.value` in decimal. Version 3 also accepts `cell.pdigit` to
+    ///    toggle a pencil mark, or `cell.p0` to erase all marks in that cell.
     ///
     /// For example `2;M;1;95;5300700…079;2;2.4,3.6` is a Medium game played
     /// for 95 seconds, with one mistake and two moves (4 in cell 2, then 6
@@ -542,7 +626,15 @@ impl Game {
     pub fn encode(&self, elapsed: u32) -> String {
         let mut text = String::with_capacity(110 + 5 * self.history.len());
         for field in [
-            SAVE_VERSION,
+            if self
+                .history
+                .iter()
+                .any(|edit| matches!(edit, Edit::Pencil(_)))
+            {
+                NOTES_VERSION
+            } else {
+                SAVE_VERSION
+            },
             self.difficulty.code(),
             &self.mistakes.to_string(),
             &elapsed.to_string(),
@@ -556,12 +648,16 @@ impl Game {
             text.push_str(&cell.to_string());
         }
         text.push(';');
-        for (i, mv) in self.history.iter().enumerate() {
+        for (i, edit) in self.history.iter().enumerate() {
+            let mv = edit.change();
             if i > 0 {
                 text.push(',');
             }
             text.push_str(&mv.cell.to_string());
             text.push('.');
+            if matches!(edit, Edit::Pencil(_)) {
+                text.push('p');
+            }
             text.push_str(&mv.value.to_string());
         }
         text
@@ -581,7 +677,13 @@ impl Game {
     pub fn decode(text: &str) -> Option<(Self, u32)> {
         let fields: Vec<&str> = text.split(';').collect();
         let (difficulty, mistakes, elapsed, rest) = match fields.as_slice() {
-            [SAVE_VERSION, difficulty, mistakes, elapsed, rest @ ..] => (
+            [
+                SAVE_VERSION | NOTES_VERSION,
+                difficulty,
+                mistakes,
+                elapsed,
+                rest @ ..,
+            ] => (
                 Difficulty::from_code(difficulty)?,
                 decimal(mistakes)?,
                 seconds(elapsed)?,
@@ -609,22 +711,33 @@ impl Game {
                 .split(',')
                 .map(|mv| {
                     let (cell, value) = mv.split_once('.')?;
-                    Some(Move {
-                        cell: decimal(cell)?,
-                        value: decimal(value)?,
-                    })
+                    let cell = decimal(cell)?;
+                    if let Some(mark) = value.strip_prefix('p') {
+                        if fields[0] != NOTES_VERSION {
+                            return None;
+                        }
+                        Some(Edit::Pencil(Move {
+                            cell,
+                            value: decimal(mark)?,
+                        }))
+                    } else {
+                        Some(Edit::Digit(Move {
+                            cell,
+                            value: decimal(value)?,
+                        }))
+                    }
                 })
-                .collect::<Option<Vec<Move>>>()?
+                .collect::<Option<Vec<Edit>>>()?
         };
-        let game = Self::restore(puzzle, difficulty, &moves, mistakes, selected)?;
+        let game = Self::restore_edits(puzzle, difficulty, moves, mistakes, selected)?;
         Some((game, elapsed))
     }
 }
 
-/// Version of the text format written by [`Game::encode`]. Saves in
-/// version `1`, from before levels, mistakes and the timer, are still read;
-/// any other version is not.
+/// Ordinary games retain version 2. Version 1 is still readable.
 pub const SAVE_VERSION: &str = "2";
+/// Version 3 is needed only for histories containing pencil actions.
+pub const NOTES_VERSION: &str = "3";
 
 /// Turns empty cells of `puzzle` into clues, copying their value from
 /// `solution`, until it has `clues` clues. The cells are chosen at random.
@@ -751,7 +864,7 @@ mod tests {
                 .solution()
                 .expect("uniquely solvable");
             assert_eq!(solved.to_bytes(), game.solution);
-            assert_eq!(game.history, Vec::<Move>::new());
+            assert_eq!(game.history, Vec::<Edit>::new());
             assert_eq!(game.selected(), None);
             assert_eq!(game.board(), game.puzzle);
             assert!(!game.is_solved());
@@ -779,7 +892,7 @@ mod tests {
         game.select(EMPTY);
         game.enter(4);
         game.new_game(Difficulty::Hard);
-        assert_eq!(game.history, Vec::<Move>::new());
+        assert_eq!(game.history, Vec::<Edit>::new());
         assert_eq!(game.selected(), None);
         assert_ne!(game.puzzle, PUZZLE);
     }
@@ -863,7 +976,7 @@ mod tests {
             assert!(!game.enter(digit));
         }
         assert!(!game.erase());
-        assert_eq!(game.history, Vec::<Move>::new());
+        assert_eq!(game.history, Vec::<Edit>::new());
         assert_eq!(game.board(), PUZZLE);
     }
 
@@ -964,7 +1077,7 @@ mod tests {
         assert_eq!(game.selected(), Some(GIVEN));
         game.new_game(Difficulty::Hard);
         assert!(!game.is_solved());
-        assert_eq!(game.history, Vec::<Move>::new());
+        assert_eq!(game.history, Vec::<Edit>::new());
     }
 
     #[test]
@@ -1055,7 +1168,7 @@ mod tests {
 
         let mut solved = Game::from_puzzle(SOLUTION).expect("solved grid");
         assert_eq!(solved.hint(&mut rng()), None);
-        assert_eq!(solved.history, Vec::<Move>::new());
+        assert_eq!(solved.history, Vec::<Edit>::new());
     }
 
     #[test]
@@ -1508,7 +1621,7 @@ mod tests {
         for _ in 0..50 {
             let mut game = game();
             for _ in 0..300 {
-                match rng.gen_range(0..5) {
+                match rng.gen_range(0..6) {
                     0 => {
                         game.select(rng.r#gen());
                     }
@@ -1521,6 +1634,9 @@ mod tests {
                     3 => {
                         game.hint(&mut rng);
                     }
+                    4 => {
+                        game.pencil(rng.gen_range(1..=9));
+                    }
                     _ => {
                         game.undo();
                     }
@@ -1530,11 +1646,52 @@ mod tests {
                 assert!(
                     game.history
                         .iter()
-                        .all(|m| !game.is_given(m.cell) && m.value <= 9)
+                        .all(|m| !game.is_given(m.change().cell) && m.change().value <= 9)
                 );
                 assert_eq!(decoded(&game.encode(7)).as_ref(), Some(&game));
             }
         }
+    }
+
+    #[test]
+    fn pencil_marks_are_reversible_and_survive_reload() {
+        let mut g = game();
+        assert!(!g.pencil(1));
+        g.select(GIVEN);
+        assert!(!g.pencil(1));
+        g.select(EMPTY);
+        assert!(!g.pencil(0));
+        assert!(!g.pencil(10));
+        assert!(g.pencil(1));
+        assert!(g.pencil(4));
+        assert_eq!(g.mistakes(), 0);
+        assert_eq!(g.board(), PUZZLE);
+        assert!(g.erase());
+        assert_eq!(g.snapshot().notes[2], 0);
+        assert_eq!(g.undo(), Some(EMPTY));
+        assert_eq!(g.snapshot().notes[2], 18);
+        assert!(g.enter(4));
+        assert!(!g.pencil(5));
+        assert_eq!(g.snapshot().notes[2], 0);
+        let text = g.encode(12);
+        assert!(text.starts_with("3;"));
+        let mut loaded = decoded(&text).expect("valid notes");
+        assert_eq!(loaded, g);
+        loaded.undo();
+        assert_eq!(loaded.snapshot().notes[2], 18);
+        assert!(loaded.pencil(1));
+        assert_eq!(loaded.snapshot().notes[2], 16);
+        assert!(!solved_game(EMPTY).pencil(3));
+    }
+
+    #[test]
+    fn saved_marks_obey_input_rules() {
+        assert!(decoded(&saved("2", "2.p1")).is_none());
+        for edits in ["0.p1", "2.p10", "2.p0", "2.4,2.p1", "81.p4", "2.p"] {
+            let text = format!("3;M;0;0;{};2;{edits}", puzzle_text());
+            assert!(decoded(&text).is_none());
+        }
+        assert!(decoded(&format!("3;M;3;0;{};2;2.p1", puzzle_text())).is_none());
     }
 
     // ---- save format ----
@@ -1628,7 +1785,7 @@ mod tests {
             "1".to_owned(),
             "2".to_owned(),
             format!("0;{puzzle};;"),
-            format!("3;H;0;0;{puzzle};;"),
+            format!("4;H;0;0;{puzzle};;"),
             format!("10;H;0;0;{puzzle};;"),
             format!(" 2;H;0;0;{puzzle};;"),
             format!("v2;H;0;0;{puzzle};;"),

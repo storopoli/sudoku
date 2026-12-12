@@ -37,6 +37,7 @@ pub struct NewGame {
     level: Signal<Difficulty>,
     /// The clock, which a new game sets back to zero.
     timer: Timer,
+    pencil: Signal<bool>,
     session: storage::Session,
 }
 
@@ -51,6 +52,7 @@ impl NewGame {
     fn start(mut self, mut game: Signal<Game>, level: Difficulty) {
         self.session.allow_replacement();
         game.write().new_game(level);
+        self.pencil.set(false);
         self.timer.restart();
         self.session.edits.set(());
         self.level.set(level);
@@ -80,10 +82,12 @@ impl NewGame {
 #[must_use]
 pub fn use_new_game(level: Difficulty, timer: Timer) -> NewGame {
     let session = use_context::<storage::Session>();
+    let pencil = use_context::<Signal<bool>>();
     use_context_provider(|| NewGame {
         open: Signal::new(false),
         level: Signal::new(level),
         timer,
+        pencil,
         session,
     })
 }

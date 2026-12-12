@@ -51,6 +51,8 @@ use crate::game::Game;
 pub struct CellProps {
     index: u8,
     value: u8,
+    notes: u16,
+    matching: bool,
     given: bool,
     selected: bool,
     related: bool,
@@ -113,6 +115,7 @@ pub fn Cell(props: CellProps) -> Element {
         (!props.given, "input"),
         (props.selected, "selected"),
         (props.related, "related"),
+        (props.matching, "matching"),
         (props.conflicting, "conflict"),
         (props.wrong, "wrong"),
     ] {
@@ -121,6 +124,23 @@ pub fn Cell(props: CellProps) -> Element {
                 class.push(' ');
             }
             class.push_str(name);
+        }
+    }
+
+    let mut name = label(
+        index,
+        props.value,
+        props.given,
+        props.wrong,
+        props.conflicting,
+    );
+    if props.notes != 0 {
+        name.push_str(", notes");
+        for digit in 1..=9u8 {
+            if props.notes & (1 << digit) != 0 {
+                name.push(' ');
+                name.push(char::from(b'0' + digit));
+            }
         }
     }
 
@@ -142,9 +162,19 @@ pub fn Cell(props: CellProps) -> Element {
             id: "{index}",
             role: "option",
             aria_selected: if props.selected { "true" } else { "false" },
-            aria_label: label(index, props.value, props.given, props.wrong, props.conflicting),
+            aria_label: name,
             tabindex: if props.focusable { "0" } else { "-1" },
-            "{value}"
+            if props.notes == 0 {
+                "{value}"
+            } else {
+                span { class: "marks", aria_hidden: "true",
+                    for digit in 1..=9u8 {
+                        span {
+                            if props.notes & (1 << digit) != 0 { "{digit}" }
+                        }
+                    }
+                }
+            }
         }
     )
 }

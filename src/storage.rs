@@ -1,7 +1,7 @@
 //! Persistence for one browser tab. The exact string we read or last wrote is
 //! our revision, including for legacy saves. Never replace a different revision.
 
-use crate::game::{Difficulty, Game, SAVE_VERSION};
+use crate::game::{Difficulty, Game, NOTES_VERSION, SAVE_VERSION};
 use dioxus::prelude::*;
 
 pub const KEY: &str = "sudoku.game";
@@ -42,7 +42,7 @@ impl Problem {
 
 fn decode(text: &str) -> Result<(Game, u32), Problem> {
     let version = text.split(';').next().unwrap_or_default();
-    if version != "1" && version != SAVE_VERSION && version.parse::<u32>().is_ok() {
+    if !matches!(version, "1" | SAVE_VERSION | NOTES_VERSION) && version.parse::<u32>().is_ok() {
         return Err(Problem::Unsupported);
     }
     Game::decode(text).ok_or(Problem::Corrupt)
