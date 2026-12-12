@@ -53,6 +53,7 @@ pub struct NewGame {
     level: Signal<Difficulty>,
     /// The clock, which a new game sets back to zero.
     timer: Timer,
+    session: storage::Session,
 }
 
 impl NewGame {
@@ -64,10 +65,13 @@ impl NewGame {
     /// Starts a new game of `level`, remembers the choice and closes the
     /// question.
     fn start(mut self, mut game: Signal<Game>, level: Difficulty) {
+        self.session.allow_replacement();
         game.write().new_game(level);
         self.timer.restart();
         self.level.set(level);
-        storage::save_level(level);
+        if self.session.check() {
+            storage::save_level(level);
+        }
         self.dismiss();
     }
 
@@ -91,11 +95,13 @@ impl NewGame {
 /// Call it once, in the root component.
 #[must_use]
 pub fn use_new_game(level: Difficulty, timer: Timer) -> NewGame {
+    let session = use_context::<storage::Session>();
     let new_game = use_context_provider(|| NewGame {
         question: Signal::new(Question::Closed),
         button: Signal::new(None),
         level: Signal::new(level),
         timer,
+        session,
     });
     let mut question = new_game.question;
     // Effects run after the DOM is updated, so the page is no longer inert
@@ -143,7 +149,8 @@ pub fn NewGameDialog() -> Element {
     if !new_game.is_asking() {
         return rsx!();
     }
-    let in_progress = game.read().is_in_progress();
+    let protected = (new_game.session.problem)().is_some_and(storage::Problem::protected);
+    let in_progress = protected || game.read().is_in_progress();
     let last = (new_game.level)();
 
     rsx!(div {
@@ -161,7 +168,10 @@ pub fn NewGameDialog() -> Element {
             onclick: move |event: MouseEvent| event.stop_propagation(),
             h2 { id: "new-game-title", "New game" }
             if in_progress {
-                p { id: "new-game-text", "The game you are playing will be lost." }
+                p { id: "new-game-text",
+                    if protected { "Starting a new game will replace the unreadable save." }
+                    else { "The game you are playing will be lost." }
+                }
             }
             p { id: "new-game-levels", class: "choose", "Choose a level:" }
             div {

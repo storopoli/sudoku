@@ -75,7 +75,7 @@ impl Timer {
 ///
 /// Call it once, in the root component, with the game signal it provides.
 #[must_use]
-pub fn use_timer(game: Signal<Game>, elapsed: u32) -> Timer {
+pub fn use_timer(game: Signal<Game>, elapsed: u32, session: storage::Session) -> Timer {
     let timer = use_context_provider(|| Timer {
         clock: Signal::new(Clock::new(elapsed)),
         shown: Signal::new(elapsed),
@@ -91,9 +91,16 @@ pub fn use_timer(game: Signal<Game>, elapsed: u32) -> Timer {
     // Either way, and when the page is closed or reloaded (when it may not
     // count as hidden yet), the game is saved with its time.
     use_hook(move || {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(window) = web_sys::window() {
+            let check = js_function(move || {
+                let _ = session.check();
+            });
+            drop(window.add_event_listener_with_callback("storage", &check));
+        }
         on_visibility_change(move || {
             timer.run(!is_hidden() && !game.peek().is_finished());
-            storage::save(&game.peek(), timer.seconds());
+            session.save(&game.peek(), timer.seconds());
         });
     });
 

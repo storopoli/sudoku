@@ -39,6 +39,11 @@ jobs:
         run: dx bundle --web --release --debug-symbols=false
       - name: Restore the icons and write the service worker precache list
         run: scripts/finish-bundle.sh dist/public
+      - name: Test release bundle in Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright-core@1.66.0
+          node_modules/.bin/playwright-core install --with-deps chromium
+          node tests/browser.cjs
       # Lets the purge-cache job tell when GitHub Pages serves this build.
       # Stamped after finish-bundle.sh, so the stamp stays out of the service
       # worker: a new commit with the same app must not look like a new

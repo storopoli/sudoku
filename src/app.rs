@@ -13,12 +13,12 @@ use crate::components::board::SudokuBoard;
 use crate::components::new_game::{NewGameDialog, use_new_game};
 use crate::components::status_bar::StatusBar;
 use crate::components::timer::use_timer;
-use crate::game::Game;
+
 use crate::storage;
 
 /// This function sets up the main environment for
 /// the Sudoku game in a web browser, provides the game state,
-/// a single [`Signal<Game>`](Game), as context, along with its
+/// a single [`Signal<Game>`](crate::game::Game), as context, along with its
 /// [`Timer`](crate::components::timer::Timer),
 /// and renders the status row and the main [`SudokuBoard()`] component.
 ///
@@ -36,15 +36,19 @@ use crate::storage;
 pub fn App() -> Element {
     // the whole game state, shared with every component,
     // resumed from the last visit when possible
-    let (game, elapsed, level) = use_hook(|| {
-        let level = storage::load_level().unwrap_or_default();
-        let (game, elapsed) = storage::load().unwrap_or_else(|| (Game::new(level), 0));
-        (Signal::new(game), elapsed, level)
+    let (session, game, elapsed, level) = use_hook(|| {
+        let (session, game, elapsed, level) = storage::Session::load();
+        (session, Signal::new(game), elapsed, level)
     });
+    use_context_provider(|| session);
     use_context_provider(|| game);
-    let timer = use_timer(game, elapsed);
+    let timer = use_timer(game, elapsed, session);
     // runs again whenever the game changes, but not on a tick
-    use_effect(move || storage::save(&game.read(), timer.seconds()));
+    use_effect(move || {
+        // Subscribe here, then read the latest state once we own the lock.
+        drop(game.read());
+        storage::schedule_save(move || session.save(&game.peek(), timer.seconds()));
+    });
     let new_game = use_new_game(level, timer);
 
     rsx!(
@@ -54,6 +58,9 @@ pub fn App() -> Element {
             inert: new_game.is_asking().then_some(true),
             h1 { "Sudoku" }
 
+            if let Some(problem) = (session.problem)() {
+                p { class: "save-warning", role: "alert", "{problem.message()}" }
+            }
             StatusBar {}
 
             SudokuBoard {}
