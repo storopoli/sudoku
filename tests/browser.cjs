@@ -94,12 +94,48 @@ test("blocked writes warn without preventing play", async () => {
 });
 
 test("simultaneous moves prompt the losing tab to reload", async () => {
-  const a = await open(fresh);
+  const a = await open(fresh.slice(0, -1) + "2;");
   const b = await open();
   await Promise.all([a, b].map((page, i) => page.evaluate(i => {
-    document.getElementById(i ? "3" : "2").click();
     document.querySelectorAll(".number")[i ? 5 : 3].click();
   }, i)));
   await Promise.any([a, b].map(p => p.waitForSelector(".save-warning")));
-  assert.match(await stored(a), /;(2;2\.4|3;3\.6)$/);
+  assert.match(await stored(a), /;2;2\.[46]$/);
+});
+
+test("switching from the keypad to a cell never repeats a digit", async () => {
+  const page = await open(fresh);
+  assert.equal(await page.locator(".number:disabled").count(), 9);
+  assert.ok(await page.locator(".undo").isDisabled());
+  await cell(page, 2).click();
+  assert.ok(await page.locator(".delete").isDisabled());
+  await page.locator(".number").nth(3).click();
+  await cell(page, 3).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  assert.equal(await cell(page, 3).textContent(), "");
+  assert.equal(await page.locator(".mistakes").textContent(), "Mistakes: 0/3");
+  await page.keyboard.press("1");
+  await page.waitForSelector(".wrong");
+  await page.keyboard.press("Control+z");
+  await page.waitForSelector(".wrong", { state: "detached" });
+  assert.equal(await page.locator(".mistakes").textContent(), "Mistakes: 1/3");
+});
+
+test("Tab selects the first cell, arrows move and dialog focus wraps and returns", async () => {
+  const page = await open(fresh);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForSelector('[id="1"].selected:focus');
+  await page.keyboard.press("h");
+  const selected = await page.waitForSelector(".input.selected:focus");
+  await page.keyboard.press("n");
+  await page.waitForSelector(".keep:focus");
+  await page.keyboard.press("Tab");
+  await page.waitForSelector(".levels button:first-child:focus");
+  await page.keyboard.press("Shift+Tab");
+  await page.waitForSelector(".keep:focus");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".input.selected:focus");
+  assert.ok(await selected.evaluate(el => el === document.activeElement));
 });

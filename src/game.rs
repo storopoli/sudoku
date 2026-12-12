@@ -402,6 +402,12 @@ impl Game {
         Some(cell)
     }
 
+    /// Whether Undo can change the board.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        self.is_in_progress()
+    }
+
     /// Takes back the last move and selects the cell it changed. Taking
     /// back a wrong digit does not take back its mistake.
     ///

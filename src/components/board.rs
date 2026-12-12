@@ -155,6 +155,8 @@ pub fn SudokuBoard() -> Element {
     let solved = state.is_solved();
     let over = state.is_over();
     let finished = solved || over;
+    let editable = !finished && selected.is_some_and(|cell| !state.is_given(cell));
+    let erasable = editable && selected.is_some_and(|cell| board[usize::from(cell)] != 0);
 
     let cells = (0..81u8).zip(board).zip(conflicts).zip(wrong).map(
         |(((index, value), conflicting), wrong)| {
@@ -189,13 +191,13 @@ pub fn SudokuBoard() -> Element {
             for number in 1..=9 {
                 NumberButton {
                     number,
-                    disabled: finished,
+                    disabled: !editable,
                 }
             }
             IconButton {
                 kind: "delete",
                 label: "Erase",
-                disabled: finished,
+                disabled: !erasable,
                 onclick: move |_| {
                     game.write().erase();
                 },
@@ -215,7 +217,7 @@ pub fn SudokuBoard() -> Element {
             IconButton {
                 kind: "undo",
                 label: "Undo",
-                disabled: finished,
+                disabled: !state.can_undo(),
                 onclick: move |_| {
                     game.write().undo();
                 },

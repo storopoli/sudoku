@@ -27,7 +27,7 @@
   const MOVES = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
   const board = () => document.getElementById("container");
-  const isCell = (element) => !!element && element.parentElement === board();
+  const isCell = (element) => !!element?.parentElement && element.parentElement === board();
   const press = (selector) => document.querySelector(selector)?.click();
 
   // Moves the selection one step, or, with nothing selected, selects the
@@ -37,9 +37,9 @@
     const selected = board().querySelector(".selected");
     const focused = document.activeElement;
     let target = isCell(focused) ? focused : cells[0];
-    if (selected) {
+    if (selected || isCell(focused)) {
       const clamp = (n) => Math.min(8, Math.max(0, n));
-      const index = Number(selected.id);
+      const index = Number((selected || focused).id);
       const row = clamp(Math.floor(index / 9) + dRow);
       const column = clamp((index % 9) + dColumn);
       target = cells[row * 9 + column];
@@ -82,36 +82,58 @@
     if (event.defaultPrevented || event.isComposing) {
       return;
     }
-    if (document.querySelector(".dialog")) {
+    const dialog = document.querySelector(".dialog");
+    if (dialog) {
       // only the new game dialog answers while it is open; its level
       // buttons take Tab, Enter and Space like any button
       if (event.key === "Escape") {
+        event.preventDefault();
         press(".dialog .keep");
+      } else if (event.key === "Tab") {
+        const buttons = [...dialog.querySelectorAll("button:enabled")];
+        const from = buttons.indexOf(document.activeElement);
+        if (from < 0 || (event.shiftKey ? from === 0 : from === buttons.length - 1)) {
+          event.preventDefault();
+          buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+        }
       }
     } else if (board() && handle(event)) {
       event.preventDefault();
     }
   });
 
-  // A click or tap on a cell selects it without focusing it, so it neither
-  // shows a focus ring nor scrolls the page; focus only moves along if it
-  // was already on the board.
-  addEventListener("mousedown", (event) => {
-    const cell = event.target.closest?.("#container > div");
-    if (cell) {
-      event.preventDefault();
-      if (isCell(document.activeElement)) {
-        cell.focus({ preventScroll: true });
-      }
+  // Keep the focus target aligned with the highlighted cell, including
+  // when switching from a keypad button back to the board.
+  addEventListener("mousedown", event => {
+    if (isCell(event.target)) event.preventDefault();
+  });
+  let opener;
+  addEventListener("click", event => {
+    if (isCell(event.target)) event.target.focus({ preventScroll: true });
+    const button = event.target.closest?.("button.new, .play-again");
+    if (button) opener = event.detail ? button : document.activeElement;
+  }, true);
+
+  addEventListener("focusin", event => {
+    if (isCell(event.target) && !board().querySelector(".selected")) {
+      event.target.click();
     }
   });
 
-  // When a hint or an undo moves the selection, focus on the board follows.
+  // Hint and Undo can move selection without a direct click on the cell.
+  // Restore focus after the dialog disappears and main is no longer inert.
+  let wasOpen = false;
   new MutationObserver(() => {
+    const open = !!document.querySelector(".dialog");
+    if (wasOpen && !open) {
+      const target = opener?.isConnected && opener !== document.body && !opener.disabled
+        ? opener : board()?.querySelector('[tabindex="0"]');
+      target?.focus();
+      opener = undefined;
+    }
+    wasOpen = open;
     const selected = board()?.querySelector(".selected");
     const focused = document.activeElement;
-    if (selected && focused !== selected && isCell(focused)) {
-      selected.focus();
-    }
-  }).observe(document.documentElement, { subtree: true, attributeFilter: ["class"] });
+    if (selected && focused !== selected && isCell(focused)) selected.focus();
+  }).observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["class"] });
 })();
