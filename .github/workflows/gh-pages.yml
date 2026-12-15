@@ -119,8 +119,6 @@ jobs:
             echo "::warning title=Purging without confirmation::GitHub Pages did not serve ${GITHUB_SHA} within 5 minutes (last saw '${got:-nothing}'). Purging anyway."
           fi
 
-          # The whole zone: purging by host or prefix needs an Enterprise
-          # plan, and the app's file names change with every build.
           body="$(mktemp)"
           status=0
           curl --silent --show-error --fail-with-body \
@@ -128,7 +126,7 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             --header "Content-Type: application/json" \
-            --data '{"purge_everything":true}' \
+            --data "{\"hosts\":[\"${SITE_HOST}\"]}" \
             --output "$body" \
             "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" || status=$?
 
@@ -137,4 +135,4 @@ jobs:
             jq '.errors' "$body" 2>/dev/null || cat "$body"
             exit 1
           fi
-          echo "Purged the Cloudflare cache for zone ${CLOUDFLARE_ZONE_ID}."
+          echo "Purged the Cloudflare cache for ${SITE_HOST}."
